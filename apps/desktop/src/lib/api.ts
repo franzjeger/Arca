@@ -677,6 +677,9 @@ export const api = {
   /** Verify with the backup's master password, snapshot current state, restore. */
   restoreVaultBackup: (path: string, masterPassword: string, currentPassword?: string) =>
     invoke<void>("restore_vault_backup", { path, masterPassword, currentPassword }),
+
+  /** Cancel an active in-app Linux fingerprint prompt. */
+  cancelBiometricPrompt: () => invoke<void>("cancel_biometric_prompt"),
 };
 
 // ---- events ---------------------------------------------------------------
@@ -830,4 +833,17 @@ export function onPasskeyChoiceRequest(cb: (req: PasskeyChoiceRequest) => void):
 }
 export function onPasskeyChoiceClosed(cb: (id: string) => void): Promise<UnlistenFn> {
   return listen<string>("passkey-choice-closed", e => cb(e.payload));
+}
+
+export interface BiometricPromptState {
+  active: boolean;
+  reason?: string;
+  hint?: string;
+}
+
+/** Fired on Linux while `fprintd` is waiting for a fingerprint scan. */
+export function onBiometricPrompt(
+  cb: (state: BiometricPromptState) => void,
+): Promise<UnlistenFn> {
+  return listen<BiometricPromptState>("biometric-prompt", (e) => cb(e.payload));
 }

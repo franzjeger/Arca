@@ -119,7 +119,7 @@ pub fn stop(app_data_dir: &Path) {
 ///
 /// Only compiled where a biometric can drive it (and under `cfg(test)`), since
 /// on Linux an unlock always goes through the master password.
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
 pub(super) fn try_device_unlock(state: &Mutex<AppState>) -> bool {
     let Ok(mut st) = state.lock() else {
         return false;
@@ -297,7 +297,10 @@ pub(super) enum RequestUnlock {
     /// The user's Touch ID (or Windows Hello) just opened it, behind a prompt
     /// that named this request: that is the user approving it. Linux has no
     /// biometric to ask, so it never gets here there.
-    #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+    #[cfg_attr(
+        not(any(target_os = "macos", target_os = "windows", target_os = "linux")),
+        allow(dead_code)
+    )]
     Verified,
     /// A USB key that was plugged in opened it. No person was asked.
     Unattended,
@@ -359,12 +362,20 @@ pub(super) fn unlock_for_request(
         // elsewhere, or another prompt already up: the window can say which.
         Err(_) => {}
     }
-    #[cfg(target_os = "windows")]
-    if crate::biometric::authenticate(Some(app), reason).is_ok() && try_device_unlock(state) {
-        crate::session::unlocked(app);
-        return RequestUnlock::Verified;
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    if crate::biometric::available() {
+        #[cfg(target_os = "linux")]
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.show();
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        }
+        if crate::biometric::authenticate(Some(app), reason).is_ok() && try_device_unlock(state) {
+            crate::session::unlocked(app);
+            return RequestUnlock::Verified;
+        }
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     let _ = reason;
     ask_window_to_unlock(Some(app));
     RequestUnlock::Window
@@ -530,66 +541,78 @@ pub(super) fn unlock_for_browser(ctx: &mut Ctx) -> Response {
     // is not focus — the dialog takes focus itself, the app stays put.
     // The prompt runs before the state lock, because it blocks on a
     // human.
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     {
-        // Windows only: a hidden window is not a usable parent, so make
-        // sure it exists on screen — without raising it.
-        #[cfg(target_os = "windows")]
-        if let Some(app) = app {
-            if let Some(w) = app.get_webview_window("main") {
-                if !w.is_visible().unwrap_or(false) {
-                    let _ = w.show();
-                }
-            }
-        }
-
+        // Windows / Linux: make sure the window is visible when we need to
+        // host a parented dialog (Windows) or in-app fingerprint overlay (Linux).
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        let biometric_ready = crate::biometric::available();
         #[cfg(target_os = "macos")]
-        let unlocked = match crate::protected_unlock::unlock(state, app) {
-            Ok(()) => true,
-            Err(failure)
-                if failure.code == "biometric_failed"
-                    || failure.code == "unlock_cancelled"
-                    || failure.code == "unlock_in_progress" =>
-            {
-                return if failure.code == "unlock_in_progress" {
-                    Response::UnlockRequested
-                } else {
-                    error("unlock_cancelled")
+        let biometric_ready = true;
+
+        if biometric_ready {
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            if let Some(app) = app {
+                if let Some(w) = app.get_webview_window("main") {
+                    if !w.is_visible().unwrap_or(false) {
+                        let _ = w.show();
+                    }
+                    #[cfg(target_os = "linux")]
+                    {
+                        let _ = w.unminimize();
+                        let _ = w.set_focus();
+                    }
                 }
             }
-            Err(_) => false,
-        };
-        #[cfg(target_os = "windows")]
-        let unlocked = crate::biometric::authenticate(app, "unlock your password vault").is_ok()
-            && try_device_unlock(state);
-        // Touch ID succeeding is not the vault opening. Quick unlock may
-        // never have been enabled, or its device key may no longer unwrap
-        // this header (a restored file, a peer's header, an interrupted
-        // re-enable) — and the result used to be dropped, with
-        // "vault-unlocked" emitted regardless. The lock screen then went
-        // away over a still-locked vault, the extension re-requested an
-        // unlock, and the user got a biometric prompt every few seconds
-        // with nothing to show for any of them.
-        if unlocked {
-            // The window may be on screen showing its lock screen;
-            // without this it would sit there claiming to be locked while
-            // the vault is open.
-            if let Some(app) = app {
-                crate::session::unlocked(app);
+
+            #[cfg(target_os = "macos")]
+            let unlocked = match crate::protected_unlock::unlock(state, app) {
+                Ok(()) => true,
+                Err(failure)
+                    if failure.code == "biometric_failed"
+                        || failure.code == "unlock_cancelled"
+                        || failure.code == "unlock_in_progress" =>
+                {
+                    return if failure.code == "unlock_in_progress" {
+                        Response::UnlockRequested
+                    } else {
+                        error("unlock_cancelled")
+                    }
+                }
+                Err(_) => false,
+            };
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            let unlocked = crate::biometric::authenticate(app, "unlock your password vault")
+                .is_ok()
+                && try_device_unlock(state);
+            // Touch ID succeeding is not the vault opening. Quick unlock may
+            // never have been enabled, or its device key may no longer unwrap
+            // this header (a restored file, a peer's header, an interrupted
+            // re-enable) — and the result used to be dropped, with
+            // "vault-unlocked" emitted regardless. The lock screen then went
+            // away over a still-locked vault, the extension re-requested an
+            // unlock, and the user got a biometric prompt every few seconds
+            // with nothing to show for any of them.
+            if unlocked {
+                // The window may be on screen showing its lock screen;
+                // without this it would sit there claiming to be locked while
+                // the vault is open.
+                if let Some(app) = app {
+                    crate::session::unlocked(app);
+                }
+            } else {
+                // Nothing this side can do opens it: fall back to the master
+                // password in our own window. Saying so is the only way the user
+                // learns why the fingerprint they just gave did not work.
+                ask_window_to_unlock(app);
             }
         } else {
-            // Nothing this side can do opens it: fall back to the master
-            // password in our own window, the same route Linux always
-            // takes. Saying so is the only way the user learns why the
-            // fingerprint they just gave did not work.
             ask_window_to_unlock(app);
         }
     }
 
-    // Everywhere else (Linux): there is no biometric to call, so the
-    // master password has to be typed — and that needs a window. This is
-    // a platform limit, not a shortcut.
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    // Platforms with no biometric provider at all fall straight to the window.
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     ask_window_to_unlock(app);
     Response::UnlockRequested
 }

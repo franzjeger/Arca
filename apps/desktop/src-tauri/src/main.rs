@@ -372,6 +372,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::create_vault,
         commands::unlock,
         commands::quick_unlock,
+        commands::cancel_biometric_prompt,
         commands::enable_quick_unlock,
         commands::disable_quick_unlock,
         keyfile_unlock::keyfile_candidates,

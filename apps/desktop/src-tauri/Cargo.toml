@@ -76,6 +76,11 @@ workspace = true
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 
+# Linux fingerprint verification via fprintd over the system D-Bus
+# (`net.reactivated.Fprint`). Pure Rust, zero unsafe code.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
+
 [target.'cfg(windows)'.dependencies]
 # ssh-agent named-pipe transport (\\.\pipe\openssh-ssh-agent). Safe wrapper, so
 # the crate-wide #![forbid(unsafe_code)] still holds.

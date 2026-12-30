@@ -31,6 +31,7 @@ try {
         onLoginSaved = onVaultLocked, onSyncMerged = onVaultLocked;
       export const onPasskeyChoiceRequest = async cb => { window.emitPasskeyChoice = cb; return () => {}; };
       export const onPasskeyChoiceClosed = onVaultLocked;
+      export const onBiometricPrompt = onVaultLocked;
       const item = { id: 'test-item', kind: 'login', title: 'Example account', subtitle: 'test@example.test',
         letter: 'E', host: 'example.test', folder: '', hasTotp: false, isDeleted: false, modifiedAt: 1 };
       export const api = {

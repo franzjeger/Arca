@@ -852,6 +852,12 @@ pub async fn quick_unlock(app: tauri::AppHandle) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// Cancel an active in-app biometric prompt (Linux `fprintd`).
+#[tauri::command]
+pub fn cancel_biometric_prompt() {
+    crate::biometric::cancel();
+}
+
 /// Deliver the user's Allow/Deny decision for a pending autofill-consent prompt
 /// to the parked bridge thread (see `bridge::PendingConsents`).
 #[tauri::command]

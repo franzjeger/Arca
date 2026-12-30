@@ -24,6 +24,8 @@ import {
   onPasskeyVerifyRequest,
   onPasskeyChoiceRequest,
   onPasskeyChoiceClosed,
+  onBiometricPrompt,
+  type BiometricPromptState,
   type PasskeyChoiceRequest,
   onSyncMerged,
   onAutoFillPublished,
@@ -52,6 +54,7 @@ import { Sidebar } from "./components/Sidebar";
 import { EntryList } from "./components/EntryList";
 import { DetailPane } from "./components/DetailPane";
 import { LockScreen } from "./components/LockScreen";
+import { BiometricPromptDialog } from "./components/BiometricPromptDialog";
 import { TouchIdBanner } from "./components/TouchIdBanner";
 import { AppDialogs } from "./components/AppDialogs";
 import { Toast } from "./components/Toast";
@@ -83,6 +86,8 @@ export default function App() {
   const [consent, setConsent] = useState<FillConsent | null>(null);
   const [passkeyVerify, setPasskeyVerify] =
     useState<PasskeyVerifyRequest | null>(null);
+  const [biometricPrompt, setBiometricPrompt] =
+    useState<BiometricPromptState>({ active: false });
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [movingBookmarks, setMovingBookmarks] = useState<string[] | null>(null);
@@ -168,6 +173,7 @@ export default function App() {
         setAutoLocked(false);
         void refreshStatus();
       }),
+      onBiometricPrompt((state) => setBiometricPrompt(state)),
       onAutoFillPublished(({ count, ok, message }) => {
         // Silent on the happy path — nobody needs a receipt every unlock. Loud
         // when the OS took nothing, which is the case that looks like a bug in
@@ -473,6 +479,7 @@ export default function App() {
             success or failure — always lands here, not on the unlocked screen.
             Without this the app just locked with no explanation. */}
         <Toast message={toast} onDone={() => setToast(null)} />
+        <BiometricPromptDialog prompt={biometricPrompt} />
       </Shell>
     );
   }
@@ -634,6 +641,7 @@ export default function App() {
         setPasskeyVerify={setPasskeyVerify}
         toast={toast}
       />
+      <BiometricPromptDialog prompt={biometricPrompt} />
     </Shell>
   );
 }

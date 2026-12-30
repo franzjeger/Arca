@@ -31,6 +31,8 @@ class Locations:
         self.host = self.lib / "vault-native-host"
         self.launcher = self.home / ".local/bin/arca"
         self.icon = self.data / "icons/hicolor/scalable/apps/arca.svg"
+        self.icon_png_128 = self.data / "icons/hicolor/128x128/apps/arca.png"
+        self.icon_png_256 = self.data / "icons/hicolor/256x256/apps/arca.png"
         self.desktop = self.data / "applications/arca.desktop"
         self.manifest = self.lib / "install.json"
         self.pending = self.lib / "pending-update.json"
@@ -45,8 +47,8 @@ class Locations:
         return paths
 
     def files(self):
-        return [self.app, self.host, self.launcher, self.icon, self.desktop, self.manifest,
-                *(path for path, _ in self.browser_manifests())]
+        return [self.app, self.host, self.launcher, self.icon, self.icon_png_128, self.icon_png_256,
+                self.desktop, self.manifest, *(path for path, _ in self.browser_manifests())]
 
 
 def sha(path):
@@ -241,7 +243,12 @@ def installation_files(locations, app, host):
     files = [(locations.app, app.read_bytes(), 0o755), (locations.host, host.read_bytes(), 0o755)]
     import shlex
     launcher = '#!/bin/bash\nexport WEBKIT_DISABLE_DMABUF_RENDERER=1\nexport WEBKIT_DISABLE_COMPOSITING_MODE=1\nexec ' + shlex.quote(str(locations.app)) + ' "$@"\n'
-    files += [(locations.launcher, launcher.encode(), 0o755), (locations.icon, (REPO / "assets/arca-icon.svg").read_bytes(), 0o644)]
+    files += [
+        (locations.launcher, launcher.encode(), 0o755),
+        (locations.icon, (REPO / "assets/arca-icon.svg").read_bytes(), 0o644),
+        (locations.icon_png_128, (REPO / "apps/desktop/src-tauri/icons/128x128.png").read_bytes(), 0o644),
+        (locations.icon_png_256, (REPO / "apps/desktop/src-tauri/icons/128x128@2x.png").read_bytes(), 0o644),
+    ]
     # Desktop Exec has its own quoting rules, independent of shell quoting.
     escaped = str(locations.launcher).replace('\\', '\\\\').replace('"', '\\"').replace('`', '\\`').replace('$', '\\$').replace('%', '%%')
     desktop = f'[Desktop Entry]\nType=Application\nName=Arca\nComment=Password manager\nExec="{escaped}"\nIcon=arca\nTerminal=false\nCategories=Utility;Security;\nStartupWMClass=arca\n'
@@ -258,6 +265,25 @@ def installation_files(locations, app, host):
             manifest["allowed_origins"] = [f"chrome-extension://{extension_id}/"]
         files.append((path, json.dumps(manifest, indent=2).encode(), 0o600))
     return files
+
+
+def refresh_desktop_caches(locations):
+    """Refresh Freedesktop icon/desktop caches before launching so DEs pick up the icon."""
+    icon_theme = locations.data / "icons/hicolor"
+    commands = [
+        ["gtk-update-icon-cache", "-f", "-t", str(icon_theme)],
+        ["update-desktop-database", str(locations.data / "applications")],
+        ["kbuildsycoca6", "--noincremental"],
+        ["busctl", "--user", "emit", "/KIconLoader", "org.kde.KIconLoader", "iconChanged", "i", "0"],
+        ["busctl", "--user", "emit", "/KIconLoader", "org.kde.KIconLoader", "iconChanged", "i", "3"],
+        ["busctl", "--user", "emit", "/KIconLoader", "org.kde.KIconLoader", "iconChanged", "i", "4"],
+    ]
+    for command in commands:
+        try:
+            subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            pass
 
 
 def apply(locations, snapshot, app, host, restart=False):
@@ -297,6 +323,7 @@ def apply(locations, snapshot, app, host, restart=False):
         write_json(locations.pending, {"previousInstall": str(previous)})
         for path, data, mode in files:
             atomic_write(path, data, mode)
+        refresh_desktop_caches(locations)
         if sha(locations.app) != sha(app) or sha(locations.host) != sha(host):
             raise RuntimeError("Installed binaries failed checksum verification.")
         process = launch(locations)
