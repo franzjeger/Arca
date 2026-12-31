@@ -588,13 +588,6 @@ pub(super) fn unlock_for_browser(ctx: &mut Ctx) -> Response {
         return Response::UnlockRequested;
     }
 
-    // Hold off blur-locking while the browser finishes the unlock + fill flow
-    // (mirrors `unlock_for_request`), so `lock_on_blur` does not immediately
-    // re-lock the vault before the follow-up fill/passkey request arrives.
-    if let Ok(mut st) = state.lock() {
-        st.blur_grace_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
-    }
-
     // Unlock RIGHT HERE, without bringing the window forward.
     //
     // Routing this through our lock screen meant the window jumped in

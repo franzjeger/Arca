@@ -76,7 +76,7 @@ check(
 // A generated password must be shown (a random string in a masked box the user
 // can't read is the other half of the complaint), with a gesture-safe copy.
 check(
-  /openPanel\(anchor, buildGeneratedNote\(out\.password\)\)/.test(source),
+  /openPanel\(anchor, buildGeneratedNote\(out\.password, anchor\)\)/.test(source),
   "generateInto must reveal the generated value, not just a 'filled' note",
 );
 check(
@@ -274,6 +274,14 @@ check(
 check(
   /function fieldScope\(el\)[\s\S]{0,400}\[role="dialog"\], \[aria-modal="true"\]/.test(source),
   "field scoping must isolate modal inputs from background forms",
+);
+check(
+  /e\.key === "ArrowDown"[\s\S]{0,600}e\.key === "Enter" && activeRowIndex >= 0 && e\.isTrusted/.test(source),
+  "picker supports ArrowDown/ArrowUp/Enter keyboard navigation gated on trusted keystrokes",
+);
+check(
+  /sybr-generated-regen[\s\S]{0,400}generateInto\(anchor\)/.test(source),
+  "generated password note includes a regenerate button",
 );
 
 console.log(`content script: ${checks} checks passed`);

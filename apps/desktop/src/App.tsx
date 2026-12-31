@@ -100,22 +100,6 @@ export default function App() {
     total: number;
   } | null>(null);
 
-  // Global Cmd/Ctrl+K quick search palette while the vault is unlocked.
-  useEffect(() => {
-    if (!status?.unlocked) {
-      setPaletteOpen(false);
-      return;
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setPaletteOpen((open) => !open);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [status?.unlocked]);
-
   const loadItems = useCallback(async () => {
     try {
       const [list, report] = await Promise.all([
@@ -344,6 +328,66 @@ export default function App() {
     );
   }, [items, category, search, searchResult, issuesById]);
 
+  // Global keyboard shortcuts while unlocked:
+  // Ctrl/Cmd+K (command palette), Ctrl/Cmd+N (new login), Ctrl/Cmd+L (lock),
+  // Ctrl/Cmd+, (settings), and Up/Down list navigation when no dialog/input is focused.
+  useEffect(() => {
+    if (!status?.unlocked) {
+      setPaletteOpen(false);
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (mod && key === "k") {
+        e.preventDefault();
+        setPaletteOpen((open) => !open);
+        return;
+      }
+      // Leave dialog/modal interactions untouched for all other shortcuts.
+      if (document.querySelector("dialog[open]")) return;
+      if (mod && key === "n") {
+        e.preventDefault();
+        setEditing({ id: null, kind: "login" });
+        return;
+      }
+      if (mod && key === ",") {
+        e.preventDefault();
+        setSettingsOpen(true);
+        return;
+      }
+      if (mod && key === "l") {
+        e.preventDefault();
+        void api.lock().catch(() => {}).then(() => refreshStatus());
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const inField =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+      if (!inField && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        const ordered = displayOrder(visible, category === "bookmarks");
+        if (ordered.length === 0) return;
+        e.preventDefault();
+        const cur = ordered.findIndex((i) => i.id === selectedId);
+        const next =
+          e.key === "ArrowDown"
+            ? cur < 0 || cur >= ordered.length - 1
+              ? 0
+              : cur + 1
+            : cur <= 0
+              ? ordered.length - 1
+              : cur - 1;
+        setSelectedId(ordered[next].id);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [status?.unlocked, visible, category, selectedId, refreshStatus]);
+
   // ---- multi-select (bulk restore / delete) --------------------------------
   const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
 
@@ -520,7 +564,7 @@ export default function App() {
                 : "No items yet — click + to add one.";
 
   return (
-    <Shell>
+    <Shell onOpenPalette={() => setPaletteOpen(true)}>
       {status.biometricAvailable && !status.hasQuickUnlock && (
         <TouchIdBanner onEnabled={refreshStatus} onToast={setToast} />
       )}
@@ -680,10 +724,16 @@ export default function App() {
   );
 }
 
-function Shell({ children }: { children: ReactNode }) {
+function Shell({
+  children,
+  onOpenPalette,
+}: {
+  children: ReactNode;
+  onOpenPalette?: () => void;
+}) {
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-neutral-100">
-      <TitleBar />
+      <TitleBar onOpenPalette={onOpenPalette} />
       {children}
     </div>
   );

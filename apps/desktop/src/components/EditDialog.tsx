@@ -1,9 +1,17 @@
 import { Dialog } from "./Dialog";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { api, errorMessage, type LoginInput } from "../lib/api";
 import { EyeIcon, EyeOffIcon, KeyIcon } from "./icons";
 import { PasswordGenerator } from "./PasswordGenerator";
 import { clearDraft, draftKey, useDraft } from "../lib/drafts";
+import {
+  FieldLabel,
+  INPUT_CLASS,
+  LabeledInput,
+  ModalCard,
+  ModalFooter,
+  ModalHeader,
+} from "./ui";
 
 type Form = Omit<LoginInput, "totpSecret"> & { totpSecret: string };
 
@@ -109,13 +117,11 @@ export function EditDialog({
 
   return (
     <Dialog label="Login" onClose={close} dismissible={!saving}>
-      <div className="w-full max-w-md rounded-2xl border border-hairline bg-panel shadow-2xl">
-        <div className="flex items-center gap-2 border-b border-hairline px-5 py-3.5">
-          <KeyIcon className="h-5 w-5 text-accent" />
-          <h2 className="text-[15px] font-semibold text-neutral-100">
-            {itemId === null ? "New Login" : "Edit Login"}
-          </h2>
-        </div>
+      <ModalCard size="md">
+        <ModalHeader
+          icon={<KeyIcon className="h-4 w-4" />}
+          title={itemId === null ? "New Login" : "Edit Login"}
+        />
 
         <p className="px-5 pt-3 text-xs text-neutral-400">
           Locking discards unsaved changes. Save before switching apps if lock-on-blur is enabled.
@@ -144,7 +150,7 @@ export function EditDialog({
             <div>
               <FieldLabel>Password</FieldLabel>
               <div className="flex items-center gap-2">
-                <div className="flex flex-1 items-center rounded-lg bg-fill/5 ring-1 ring-line/10 focus-within:ring-accent/60">
+                <div className="flex flex-1 items-center rounded-xl bg-fill/5 ring-1 ring-line/12 transition-colors focus-within:ring-accent/60">
                   <input
                     type={showPw ? "text" : "password"}
                     value={form.password}
@@ -154,7 +160,7 @@ export function EditDialog({
                   <button
                     type="button"
                     onClick={() => setShowPw((s) => !s)}
-                    className="px-2 text-neutral-500 hover:text-neutral-200"
+                    className="px-2.5 text-neutral-500 transition-colors hover:text-neutral-200"
                     title={showPw ? "Hide" : "Show"}
                   >
                     {showPw ? (
@@ -167,7 +173,7 @@ export function EditDialog({
                 <button
                   type="button"
                   onClick={() => setShowGen((s) => !s)}
-                  className="rounded-lg border border-hairline px-3 py-2 text-[12px] text-neutral-200 hover:bg-fill/5"
+                  className="rounded-xl border border-hairline px-3 py-2 text-[12px] font-medium text-neutral-200 transition-colors hover:bg-fill/8"
                 >
                   Generate
                 </button>
@@ -203,7 +209,7 @@ export function EditDialog({
                 value={form.notes}
                 onChange={(e) => set("notes", e.target.value)}
                 rows={2}
-                className="w-full resize-none rounded-lg bg-fill/5 px-3 py-2 text-[13px] text-neutral-100 outline-hidden ring-1 ring-line/10 focus:ring-accent/60"
+                className={`${INPUT_CLASS} resize-none`}
               />
             </div>
 
@@ -211,62 +217,15 @@ export function EditDialog({
           </div>
         )}
 
-        <div className="flex justify-end gap-2 border-t border-hairline px-5 py-3">
-          <button
-            onClick={close}
-            className="rounded-lg px-4 py-1.5 text-[13px] text-neutral-300 hover:bg-fill/5"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={save}
-            disabled={saving || loading}
-            className="rounded-lg bg-accent px-4 py-1.5 text-[13px] font-medium text-white hover:bg-accent/90 disabled:opacity-60"
-          >
-            {saving ? "Saving…" : "Save"}
-          </button>
-        </div>
-      </div>
+        <ModalFooter
+          onCancel={close}
+          submitLabel="Save"
+          busyLabel="Saving…"
+          busy={saving}
+          disabled={loading}
+          onSubmit={save}
+        />
+      </ModalCard>
     </Dialog>
-  );
-}
-
-function FieldLabel({ children }: { children: ReactNode }) {
-  return (
-    <label className="mb-1 block text-[12px] font-medium text-neutral-500">
-      {children}
-    </label>
-  );
-}
-
-function LabeledInput({
-  label,
-  value,
-  onChange,
-  placeholder,
-  autoFocus,
-  mono,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  autoFocus?: boolean;
-  mono?: boolean;
-}) {
-  return (
-    <div>
-      <FieldLabel>{label}</FieldLabel>
-      <input
-        value={value}
-        autoFocus={autoFocus}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-        className={`w-full rounded-lg bg-fill/5 px-3 py-2 text-[13px] text-neutral-100 outline-hidden ring-1 ring-line/10 placeholder-neutral-600 focus:ring-accent/60 ${
-          mono ? "font-mono" : ""
-        }`}
-        spellCheck={false}
-      />
-    </div>
   );
 }

@@ -60,6 +60,24 @@ button { font: inherit; }
 .sybr-generated-copy:hover {
   background: #1d4ed8;
 }
+.sybr-generated-regen {
+  flex: none;
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e5e5ea;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.sybr-generated-regen:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.sybr-generated-regen:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .sybr-generated-msg {
   margin-top: 8px;
   font-size: 12px;
@@ -79,8 +97,13 @@ button { font: inherit; }
   text-align: left;
   cursor: pointer;
 }
-.sybr-row:hover {
-  background: rgba(255, 255, 255, 0.06);
+.sybr-row:hover,
+.sybr-row[data-active="true"] {
+  background: rgba(255, 255, 255, 0.08);
+}
+.sybr-row[data-active="true"] {
+  outline: 1px solid rgba(100, 168, 255, 0.45);
+  outline-offset: -1px;
 }
 .sybr-line {
   display: flex;

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { NoteIcon } from "./icons";
 import { clearDraft, draftKey, useDraft } from "../lib/drafts";
+import { INPUT_CLASS, ModalCard, ModalFooter, ModalHeader } from "./ui";
 
 /** Create or edit a secure note: a title plus a free-form encrypted body. */
 export function NoteEditDialog({
@@ -77,13 +78,11 @@ export function NoteEditDialog({
 
   return (
     <Dialog label="Secure note" onClose={close} dismissible={!saving}>
-      <div className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-2xl border border-hairline bg-panel shadow-2xl">
-        <div className="flex items-center gap-2 border-b border-hairline px-5 py-3.5">
-          <NoteIcon className="h-5 w-5 text-accent" />
-          <h2 className="text-[15px] font-semibold text-neutral-100">
-            {itemId === null ? "New note" : "Edit note"}
-          </h2>
-        </div>
+      <ModalCard size="lg" scrollable>
+        <ModalHeader
+          icon={<NoteIcon className="h-4 w-4" />}
+          title={itemId === null ? "New note" : "Edit note"}
+        />
 
         <p className="px-5 pt-3 text-xs text-neutral-400">
           Locking discards unsaved changes. Save before switching apps if lock-on-blur is enabled.
@@ -100,35 +99,28 @@ export function NoteEditDialog({
               autoFocus
               placeholder="Title"
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full rounded-lg bg-fill/5 px-3 py-2 text-[14px] font-medium text-neutral-100 outline-hidden ring-1 ring-line/10 placeholder-neutral-600 focus:ring-accent/60"
+              className={`${INPUT_CLASS} text-[14px] font-medium`}
               spellCheck={false}
             />
             <textarea
               value={body}
               placeholder="Write anything — recovery codes, secrets, notes… encrypted like everything else."
               onChange={(e) => setBody(e.target.value)}
-              className="min-h-[220px] flex-1 resize-none rounded-lg bg-fill/5 px-3 py-2 text-[13px] leading-relaxed text-neutral-100 outline-hidden ring-1 ring-line/10 placeholder-neutral-600 focus:ring-accent/60"
+              className={`${INPUT_CLASS} min-h-[220px] flex-1 resize-none leading-relaxed`}
             />
             {error && <p className="text-[12px] text-red-400">{error}</p>}
           </div>
         )}
 
-        <div className="flex shrink-0 justify-end gap-2 border-t border-hairline px-5 py-3">
-          <button
-            onClick={close}
-            className="rounded-lg px-4 py-1.5 text-[13px] text-neutral-300 hover:bg-fill/5"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={() => void save()}
-            disabled={saving || loading}
-            className="rounded-lg bg-accent px-4 py-1.5 text-[13px] font-medium text-white hover:bg-accent/90 disabled:opacity-60"
-          >
-            {saving ? "Saving…" : "Save"}
-          </button>
-        </div>
-      </div>
+        <ModalFooter
+          onCancel={close}
+          submitLabel="Save"
+          busyLabel="Saving…"
+          busy={saving}
+          disabled={loading}
+          onSubmit={() => void save()}
+        />
+      </ModalCard>
     </Dialog>
   );
 }

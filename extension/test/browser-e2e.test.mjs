@@ -299,8 +299,9 @@ fs.writeFileSync(
       reply({ ok: true, pick: take
         ? { id: pick.id, username: pick.username, credentialId: pick.credentialId } : null });
     } else if (message.cmd === "generatePassword") {
+      self.genCount = (self.genCount || 0) + 1;
       reply({ ok: true, response: { type: "generated_password",
-        password: "Generated-Strong-123!" } });
+        password: self.genCount <= 4 ? "Generated-Strong-123!" : "Generated-Strong-123!-" + self.genCount } });
     } else if (message.cmd === "saveProbe") {
       const valid = message.multiPassword === true &&
         message.password === "Manually-Changed-456!";
@@ -847,25 +848,26 @@ try {
     'query("#aria-pw").value === "Generated-Strong-123!"',
     "generated password inside focus-trapped ARIA modal",
   );
+  // Clicking "New" regenerates and replaces the filled password in place.
+  await trustedClick(".sybr-generated-regen");
+  await waitFor(
+    'query("#aria-pw").value.startsWith("Generated-Strong-123!-")',
+    "regenerated password via New button",
+  );
   assert.equal(await evaluate("window.ariaClosed"), false, "clicking Arca picker must not trigger modal outside-click dismissal");
-  // Saved login row in the same focus-trapped ARIA modal also fills cleanly.
-  await evaluate('query("#aria-pw").blur(); query("#aria-pw").focus()');
+  // Keyboard navigation (ArrowDown + Enter) works without touching the mouse.
+  await evaluate('query("#aria-pw").value = ""; query("#aria-user").value = ""; query("#aria-pw").blur(); query("#aria-pw").focus()');
   await waitFor(
     '[...(query(".sybr-panel")?.shadowRoot?.querySelectorAll(".sybr-row") ?? [])].some(r => r.textContent.includes("Fixture"))',
     "saved login row inside focus-trapped ARIA modal",
   );
-  const ariaLogin = await evaluate(`(() => {
-    const row = [...query(".sybr-panel").shadowRoot.querySelectorAll(".sybr-row")]
-      .find(r => r.textContent.includes("Fixture"));
-    const rect = row.getBoundingClientRect();
-    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-  })()`);
-  for (const type of ["mousePressed", "mouseReleased"]) {
-    await send("Input.dispatchMouseEvent", { type, x: ariaLogin.x, y: ariaLogin.y, button: "left", clickCount: 1 }, sessionId);
-  }
+  // Row 0 is Generate, Row 1 is Fixture saved login.
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown", code: "ArrowDown" }, sessionId);
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowDown", code: "ArrowDown" }, sessionId);
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter" }, sessionId);
   await waitFor(
     'query("#aria-pw").value === "stored-secret" && query("#aria-user").value === "alice@example.test"',
-    "saved login fill inside focus-trapped ARIA modal",
+    "saved login fill via keyboard navigation inside focus-trapped ARIA modal",
   );
   assert.equal(await evaluate("window.ariaClosed"), false, "saved login fill must keep ARIA modal open");
 } catch (error) {

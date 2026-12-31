@@ -215,6 +215,33 @@
   let pickerSheet = null;
   let matchRequest = 0;
   let suggestionAnchor = null;
+  let activeRowIndex = -1;
+
+  function panelRows() {
+    if (!panel) return [];
+    return Array.from(panel.querySelectorAll(".sybr-row")).filter(
+      (r) => !r.disabled,
+    );
+  }
+
+  function setActiveRow(index) {
+    const rows = panelRows();
+    if (!rows.length) {
+      activeRowIndex = -1;
+      return;
+    }
+    const clamped =
+      index < 0 ? rows.length - 1 : index >= rows.length ? 0 : index;
+    activeRowIndex = clamped;
+    rows.forEach((r, i) => {
+      if (i === clamped) {
+        r.dataset.active = "true";
+        r.scrollIntoView({ block: "nearest" });
+      } else {
+        delete r.dataset.active;
+      }
+    });
+  }
 
   // A click on a passkey row approves the sign-in; the desktop asks nothing
   // more. But the row lives in the page's DOM, where the page can fade it,
@@ -266,6 +293,7 @@
     panelHost = null;
     panel = null;
     panelAnchor = null;
+    activeRowIndex = -1;
   }
 
   function visualViewportRect() {
@@ -720,13 +748,13 @@
     kindEl.classList.add(
       isPasskey ? "sybr-kind-passkey" : "sybr-kind-password",
     );
-    row.addEventListener("click", async (e) => {
-      // A real click, from a real person — the same rule the unlock row has
-      // had. The picker lives in the page's own DOM, and `focus` opens it
-      // automatically, so without this a script on the page could focus the
-      // password box, dispatch a click at `.sybr-row`, and read the filled
-      // credential straight back out of the input. No human is involved in
-      // any of that.
+    const activate = async (e) => {
+      // A real click or keystroke, from a real person — the same rule the
+      // unlock row has had. The picker lives in the page's own DOM, and `focus`
+      // opens it automatically, so without this a script on the page could
+      // focus the password box, dispatch a click at `.sybr-row`, and read the
+      // filled credential straight back out of the input. No human is involved
+      // in any of that.
       if (!e.isTrusted) return;
       // This click is what OPENED the panel below; letting it bubble to the
       // document dismisser would close the panel this handler just put up
@@ -741,6 +769,11 @@
       } catch (error) {
         openPanel(anchor, note(`Could not fill: ${String(error)}`));
       }
+    };
+    row.__arcaActivate = activate;
+    row.addEventListener("click", async (e) => {
+      if (!e.isTrusted) return;
+      await activate(e);
     });
     return row;
   }
@@ -854,17 +887,19 @@
     const kindEl = row.querySelector(".sybr-kind");
     kindEl.textContent = "Locked";
     kindEl.classList.add("sybr-kind-password");
-    row.addEventListener("click", (e) => {
-      // A real click, from a real person. A page can dispatch a synthetic one
-      // at this button, and while unlocking still needs the user's fingerprint,
-      // a page that can summon Touch ID sheets at will is a nuisance worth
-      // refusing outright.
+    const activate = (e) => {
+      // A real click or keystroke, from a real person. A page can dispatch a
+      // synthetic one at this button, and while unlocking still needs the
+      // user's fingerprint, a page that can summon Touch ID sheets at will is
+      // a nuisance worth refusing outright.
       if (!e.isTrusted) return;
       // Keep the "Unlocking Arca…" panel this opens from being dismissed by
       // the very click that asked for it.
       e.stopPropagation();
       void requestUnlock(anchor, isIdentifier, picked, seenLongEnough(row));
-    });
+    };
+    row.__arcaActivate = activate;
+    row.addEventListener("click", activate);
     wrap.appendChild(row);
     return wrap;
   }
@@ -1043,23 +1078,25 @@
     const kindEl = row.querySelector(".sybr-kind");
     kindEl.textContent = "Generate";
     kindEl.classList.add("sybr-kind-password");
-    row.addEventListener("click", (e) => {
+    const activate = (e) => {
       if (!e.isTrusted || row.disabled) return;
       e.stopPropagation();
       row.disabled = true;
       void generateInto(anchor).finally(() => {
         row.disabled = false;
       });
-    });
+    };
+    row.__arcaActivate = activate;
+    row.addEventListener("click", activate);
     return row;
   }
 
   /** The panel shown right after generating: the value itself — so it is not a
-      secret the user is asked to trust blind — with a copy button, and a line
-      saying what happens on submit. Showing it exposes nothing new: we just
-      filled this exact value into the page's own field, which the page can read
-      anyway; the reveal is only for the human. */
-  function buildGeneratedNote(password) {
+      secret the user is asked to trust blind — with a copy button, a
+      regenerate button, and a line saying what happens on submit. Showing it
+      exposes nothing new: we just filled this exact value into the page's own
+      field, which the page can read anyway; the reveal is only for the human. */
+  function buildGeneratedNote(password, anchor = null) {
     const wrap = document.createElement("div");
     wrap.className = "sybr-generated";
 
@@ -1073,7 +1110,9 @@
     copy.className = "sybr-generated-copy";
     copy.textContent = "Copy";
     let revert = null;
-    copy.addEventListener("click", async () => {
+    copy.addEventListener("click", async (e) => {
+      if (!e.isTrusted) return;
+      e.stopPropagation();
       const ok = await copyText(password);
       copy.textContent = ok ? "Copied" : "Press ⌘C";
       if (revert) clearTimeout(revert);
@@ -1081,7 +1120,24 @@
         copy.textContent = "Copy";
       }, 1500);
     });
-    row.append(value, copy);
+    if (anchor) {
+      const regen = document.createElement("button");
+      regen.type = "button";
+      regen.className = "sybr-generated-regen";
+      regen.title = "Generate a different password";
+      regen.textContent = "New";
+      regen.addEventListener("click", (e) => {
+        if (!e.isTrusted || regen.disabled) return;
+        e.stopPropagation();
+        regen.disabled = true;
+        void generateInto(anchor).finally(() => {
+          regen.disabled = false;
+        });
+      });
+      row.append(value, regen, copy);
+    } else {
+      row.append(value, copy);
+    }
 
     const msg = document.createElement("div");
     msg.className = "sybr-generated-msg";
@@ -1160,7 +1216,7 @@
     // masked box is alarming if you can't read it and don't know it's kept.
     // Submitting is what saves it (via the save-on-submit prompt, which the
     // generatedFill above now reaches even on username-less reset forms).
-    openPanel(anchor, buildGeneratedNote(out.password));
+    openPanel(anchor, buildGeneratedNote(out.password, anchor));
   }
 
   /** Render the (filtered, ranked) picker. On an identifier field, filter by
@@ -1576,8 +1632,42 @@
     if (suggestionAnchor && field !== suggestionAnchor && !e.composedPath().includes(panelHost)) closePanel();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closePanel();
-  });
+    if (!panel) return;
+    if (e.key === "Escape") {
+      closePanel();
+      return;
+    }
+    const target = eventTarget(e);
+    if (
+      suggestionAnchor &&
+      target !== suggestionAnchor &&
+      !e.composedPath().includes(panelHost)
+    ) {
+      return;
+    }
+    if (e.key === "ArrowDown") {
+      const rows = panelRows();
+      if (!rows.length) return;
+      e.preventDefault();
+      setActiveRow(activeRowIndex < 0 ? 0 : activeRowIndex + 1);
+      return;
+    }
+    if (e.key === "ArrowUp") {
+      const rows = panelRows();
+      if (!rows.length) return;
+      e.preventDefault();
+      setActiveRow(activeRowIndex < 0 ? rows.length - 1 : activeRowIndex - 1);
+      return;
+    }
+    if (e.key === "Enter" && activeRowIndex >= 0 && e.isTrusted) {
+      const row = panelRows()[activeRowIndex];
+      if (row && typeof row.__arcaActivate === "function") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        void row.__arcaActivate(e);
+      }
+    }
+  }, true);
 
   scan();
   // Watch for dynamically rendered login forms (SPAs).

@@ -399,6 +399,14 @@ export function SettingsDialog({
                 />
               </>
             )}
+            {info?.platform === "linux" && quickUnlock && <Row
+              label="Linux fingerprint & keychain"
+              hint="Uses fprintd for fingerprint prompts and stores the device key in your OS Secret Service (KWallet / gnome-keyring). Note: unlike macOS Secure Enclave, any process running as your user while the keyring is unlocked can read Secret Service entries."
+            >
+              <span className="rounded-lg bg-fill/6 px-2.5 py-1 text-[12px] text-neutral-300 ring-1 ring-line/10">
+                {status.biometricAvailable ? "fprintd active" : "Keyring only"}
+              </span>
+            </Row>}
             {info?.platform === "macos" && quickUnlock && <Row
               label="Touch ID protection"
               hint={status.quickUnlockProtected
@@ -523,8 +531,8 @@ export function SettingsDialog({
               onChange={(v) => apply({ handlePasskeys: v })}
             />
             <ToggleRow
-              label="Ask for the master password on every passkey use"
-              hint="Off: an unlocked vault plus one click in Arca (the account you pick) signs you in. On: every passkey sign-in and registration asks again, with Touch ID on a Mac and your master password elsewhere."
+              label="Ask for verification on every passkey use"
+              hint="Off: an unlocked vault plus one click in Arca (the account you pick) signs you in. On: every passkey sign-in and registration asks again using Touch ID / system fingerprint, or your master password if biometrics are unavailable."
               checked={settings.passkeyReprompt}
               onChange={(v) => apply({ passkeyReprompt: v })}
             />
