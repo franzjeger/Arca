@@ -428,11 +428,12 @@ pub(super) fn unlock_for_request(
         }
     }
     #[cfg(target_os = "windows")]
-    if crate::biometric::available() {
-        if crate::biometric::authenticate(Some(app), reason).is_ok() && try_device_unlock(state) {
-            crate::session::unlocked(app);
-            return RequestUnlock::Verified;
-        }
+    if crate::biometric::available()
+        && crate::biometric::authenticate(Some(app), reason).is_ok()
+        && try_device_unlock(state)
+    {
+        crate::session::unlocked(app);
+        return RequestUnlock::Verified;
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     let _ = reason;
