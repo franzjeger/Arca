@@ -216,6 +216,7 @@
   let matchRequest = 0;
   let suggestionAnchor = null;
   let activeRowIndex = -1;
+  let lastPanelGeom = "";
 
   function panelRows() {
     if (!panel) return [];
@@ -294,6 +295,7 @@
     panel = null;
     panelAnchor = null;
     activeRowIndex = -1;
+    lastPanelGeom = "";
   }
 
   function visualViewportRect() {
@@ -345,31 +347,41 @@
 
   function positionPanel() {
     panelFrame = null;
-    if (!panel || !panelAnchor?.isConnected || !fieldInView(panelAnchor)) {
+    if (!panel || !panelAnchor?.isConnected || !isShown(panelAnchor)) {
       closePanel();
       return;
     }
     const viewport = visualViewportRect();
     const anchorRect = panelAnchor.getBoundingClientRect();
-    // Width and maximum height affect wrapping, so apply them once, measure,
-    // then run the final geometry calculation with the real rendered height.
-    const initial = globalThis.__arcaPickerLayout(
-      anchorRect,
-      { height: Math.min(panel.scrollHeight + 2, 280) },
-      viewport,
-    );
-    panelHost.style.setProperty("width", `${initial.width}px`, "important");
-    const layout = globalThis.__arcaPickerLayout(
-      anchorRect,
-      { height: Math.min(panel.scrollHeight + 2, 280) },
-      viewport,
-    );
-    panel.style.maxHeight = `${Math.min(layout.maxHeight, 280)}px`;
-    panelHost.style.setProperty("left", `${layout.left}px`, "important");
-    panelHost.style.setProperty("top", `${layout.top}px`, "important");
-    panelHost.dataset.placement = layout.placement;
-    // Follow layout shifts and CSS transitions too, not just window scrolling.
-    replaceAll();
+    // Skip redundant style mutations and ancestor getComputedStyle walks when
+    // neither the anchor, viewport, nor panel height moved since the last frame.
+    const geom = `${anchorRect.left},${anchorRect.top},${anchorRect.width},${anchorRect.height}|${viewport.left},${viewport.top},${viewport.width},${viewport.height}|${panel.scrollHeight}`;
+    if (geom !== lastPanelGeom) {
+      if (!fieldInView(panelAnchor)) {
+        closePanel();
+        return;
+      }
+      lastPanelGeom = geom;
+      // Width and maximum height affect wrapping, so apply them once, measure,
+      // then run the final geometry calculation with the real rendered height.
+      const initial = globalThis.__arcaPickerLayout(
+        anchorRect,
+        { height: Math.min(panel.scrollHeight + 2, 280) },
+        viewport,
+      );
+      panelHost.style.setProperty("width", `${initial.width}px`, "important");
+      const layout = globalThis.__arcaPickerLayout(
+        anchorRect,
+        { height: Math.min(panel.scrollHeight + 2, 280) },
+        viewport,
+      );
+      panel.style.maxHeight = `${Math.min(layout.maxHeight, 280)}px`;
+      panelHost.style.setProperty("left", `${layout.left}px`, "important");
+      panelHost.style.setProperty("top", `${layout.top}px`, "important");
+      panelHost.dataset.placement = layout.placement;
+      // Follow layout shifts and CSS transitions too, not just window scrolling.
+      replaceAll();
+    }
     schedulePanelPosition();
   }
 
