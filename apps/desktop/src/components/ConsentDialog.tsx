@@ -26,12 +26,12 @@ export function ConsentDialog({
 
   return (
     <Dialog label="Allow autofill?" onClose={() => answer(false)}>
-      <div className="w-full max-w-sm rounded-2xl border border-hairline bg-panel shadow-2xl">
-        <div className="flex flex-col items-center gap-3 px-6 pt-6 pb-2 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-accent/15 ring-1 ring-accent/30">
+      <div className="arca-card-elevated w-full max-w-sm rounded-3xl border border-hairline bg-panel">
+        <div className="flex flex-col items-center gap-3 px-7 pt-7 pb-3 text-center">
+          <div className="flex h-13 w-13 items-center justify-center rounded-2xl bg-accent/15 ring-1 ring-accent/35">
             <KeyIcon className="h-6 w-6 text-accent" />
           </div>
-          <h2 className="text-[15px] font-semibold text-neutral-100">
+          <h2 className="text-[16px] font-semibold tracking-tight text-neutral-50">
             Allow autofill?
           </h2>
           <p className="text-[13px] leading-relaxed text-neutral-400">
@@ -45,17 +45,17 @@ export function ConsentDialog({
           </p>
         </div>
 
-        <div className="flex gap-2 px-6 py-5">
+        <div className="flex gap-2.5 px-7 py-5">
           <button
             autoFocus
             onClick={() => answer(false)}
-            className="flex-1 rounded-lg border border-hairline py-2.5 text-[13px] text-neutral-200 hover:bg-fill/5"
+            className="flex-1 rounded-xl bg-fill/5 py-2.5 text-[13px] font-medium text-neutral-200 ring-1 ring-line/12 transition-colors hover:bg-fill/10"
           >
             Deny
           </button>
           <button
             onClick={() => answer(true)}
-            className="flex-1 rounded-lg bg-accent py-2.5 text-[13px] font-medium text-white hover:bg-accent/90"
+            className="flex-1 rounded-xl bg-accent py-2.5 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(59,130,246,0.3)] transition-all hover:bg-accent/90"
           >
             Allow
           </button>

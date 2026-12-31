@@ -17,18 +17,20 @@ export function TitleBar({ right }: { right?: ReactNode }) {
   return (
     <div
       data-tauri-drag-region
-      className="flex h-11 shrink-0 items-center border-b border-hairline bg-canvas/80 px-3"
+      className="flex h-12 shrink-0 items-center border-b border-hairline bg-sidebar/95 px-3.5 backdrop-blur-md"
     >
-      {/* space for the OS traffic-light buttons */}
+      {/* space for the OS traffic-light buttons on macOS */}
       <div data-tauri-drag-region className="pointer-events-none w-16" />
       <div
         data-tauri-drag-region
-        className="pointer-events-none flex flex-1 items-center justify-center gap-2 text-[13px] font-semibold text-neutral-200"
+        className="pointer-events-none flex flex-1 items-center justify-center gap-2 text-[13px] font-semibold tracking-tight text-neutral-100"
       >
-        <LockIcon className="h-4 w-4 text-neutral-400" />
+        <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-accent/15 text-accent ring-1 ring-accent/25">
+          <LockIcon className="h-3.5 w-3.5" />
+        </span>
         <span>Arca</span>
       </div>
-      <div className="flex w-16 items-center justify-end gap-1">
+      <div className="flex w-16 items-center justify-end gap-1.5">
         {right}
         <ThemeToggle />
       </div>
@@ -52,7 +54,7 @@ function ThemeToggle() {
       onClick={cycleTheme}
       title={title}
       aria-label={title}
-      className="flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-fill/5 hover:text-neutral-200"
+      className="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 transition-all hover:bg-fill/8 hover:text-neutral-100"
     >
       <Icon className="h-4 w-4" />
     </button>

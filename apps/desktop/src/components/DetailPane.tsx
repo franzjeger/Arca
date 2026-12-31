@@ -21,8 +21,8 @@ import { toastError, type ToastMessage } from "../lib/toast";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-start gap-4 border-b border-hairline py-3.5 last:border-b-0">
-      <div className="w-28 shrink-0 pt-0.5 text-[13px] text-neutral-500">
+    <div className="flex items-start gap-4 border-b border-hairline py-4 last:border-b-0">
+      <div className="w-32 shrink-0 pt-0.5 text-[12px] font-medium uppercase tracking-wider text-neutral-500">
         {label}
       </div>
       <div className="min-w-0 flex-1 text-[14px] text-neutral-100">
@@ -34,16 +34,16 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 const STRENGTH_STYLE: Record<PasswordStrength, { label: string; cls: string }> =
   {
-    weak: { label: "Weak", cls: "bg-red-500/15 text-red-400" },
-    fair: { label: "Fair", cls: "bg-amber-500/15 text-amber-400" },
-    strong: { label: "Strong", cls: "bg-green-500/15 text-green-400" },
+    weak: { label: "Weak", cls: "bg-red-500/15 text-red-400 ring-1 ring-red-500/25" },
+    fair: { label: "Fair", cls: "bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25" },
+    strong: { label: "Strong", cls: "bg-green-500/15 text-green-400 ring-1 ring-green-500/25" },
   };
 
 function StrengthPill({ strength }: { strength: PasswordStrength }) {
   const s = STRENGTH_STYLE[strength];
   return (
     <span
-      className={`shrink-0 rounded-sm px-1.5 py-0.5 text-[10px] font-medium ${s.cls}`}
+      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${s.cls}`}
       title="Estimated password strength"
     >
       {s.label}
@@ -64,7 +64,7 @@ function IconButton({
     <button
       onClick={onClick}
       title={title}
-      className="rounded-md p-1 text-neutral-500 hover:bg-fill/5 hover:text-neutral-200"
+      className="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 transition-all hover:bg-fill/8 hover:text-neutral-100"
     >
       {children}
     </button>
@@ -111,68 +111,75 @@ export function DetailPane({
       {historyOpen && <PasswordHistoryDialog itemId={detail.id}
         onClose={() => setHistoryOpen(false)}
         onRestored={() => { setHistoryOpen(false); onChanged(); onCopy("Previous password restored in Arca"); }} />}
-      {(detail.kind === "login" || detail.kind === "wifi") && <div className="px-8 pt-4">
-        <button className="text-[12px] text-accent hover:underline" onClick={() => setHistoryOpen(true)}>Password history…</button>
-      </div>}
       {/* header */}
-      <div className="flex items-start gap-4 px-8 pb-6 pt-8">
+      <div className="flex items-center gap-4 px-8 pb-6 pt-8">
         <Tile
           letter={detail.title.charAt(0).toUpperCase() || "#"}
           seed={detail.title || detail.id}
           size={56}
         />
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[22px] font-bold text-neutral-50">
+          <h1 className="truncate text-[23px] font-bold tracking-tight text-neutral-50">
             {detail.title || "Untitled"}
           </h1>
           {host && (
-            <p className="truncate text-[13px] text-neutral-500">{host}</p>
+            <p className="mt-0.5 truncate text-[13px] text-neutral-400">{host}</p>
           )}
         </div>
-        {detail.isDeleted ? (
-          <div className="flex gap-2">
+        <div className="flex shrink-0 items-center gap-2">
+          {(detail.kind === "login" || detail.kind === "wifi") && (
             <button
-              onClick={() =>
-                api
-                  .restoreItem(detail.id)
-                  .then(onChanged)
-                  .catch((e) => onCopy(toastError(errorMessage(e))))
-              }
-              className="rounded-lg border border-hairline px-3 py-1 text-[13px] text-neutral-200 hover:bg-fill/5"
+              className="rounded-xl bg-fill/5 px-3 py-1.5 text-[12px] font-medium text-neutral-300 ring-1 ring-line/10 transition-colors hover:bg-fill/10 hover:text-neutral-100"
+              onClick={() => setHistoryOpen(true)}
             >
-              Restore
+              Password history…
             </button>
-            <button
-              onClick={() => {
-                if (
-                  confirm(
-                    "Permanently delete this item? This cannot be undone.",
-                  )
-                )
+          )}
+          {detail.isDeleted ? (
+            <>
+              <button
+                onClick={() =>
                   api
-                    .purgeItem(detail.id)
+                    .restoreItem(detail.id)
                     .then(onChanged)
-                    .catch((e) => onCopy(toastError(errorMessage(e))));
-              }}
-              className="rounded-lg border border-red-500/40 px-3 py-1 text-[13px] text-red-400 hover:bg-red-500/10"
-            >
-              Delete Forever
-            </button>
-          </div>
-        ) : (
-          editorKindForItemKind(detail.kind) !== null && (
-            <button
-              onClick={onEdit}
-              className="rounded-lg border border-hairline px-4 py-1 text-[13px] font-medium text-neutral-200 hover:bg-fill/5"
-            >
-              Edit
-            </button>
-          )
-        )}
+                    .catch((e) => onCopy(toastError(errorMessage(e))))
+                }
+                className="rounded-xl bg-fill/6 px-3.5 py-1.5 text-[13px] font-medium text-neutral-200 ring-1 ring-line/12 transition-colors hover:bg-fill/10"
+              >
+                Restore
+              </button>
+              <button
+                onClick={() => {
+                  if (
+                    confirm(
+                      "Permanently delete this item? This cannot be undone.",
+                    )
+                  )
+                    api
+                      .purgeItem(detail.id)
+                      .then(onChanged)
+                      .catch((e) => onCopy(toastError(errorMessage(e))));
+                }}
+                className="rounded-xl bg-red-500/10 px-3.5 py-1.5 text-[13px] font-medium text-red-400 ring-1 ring-red-500/30 transition-colors hover:bg-red-500/20"
+              >
+                Delete Forever
+              </button>
+            </>
+          ) : (
+            editorKindForItemKind(detail.kind) !== null && (
+              <button
+                onClick={onEdit}
+                className="rounded-xl bg-accent/15 px-4 py-1.5 text-[13px] font-semibold text-accent ring-1 ring-accent/30 transition-all hover:bg-accent hover:text-white"
+              >
+                Edit
+              </button>
+            )
+          )}
+        </div>
       </div>
 
       {/* fields */}
-      <div className="mx-8 rounded-xl bg-fill/3 px-4 ring-1 ring-line/5">
+      <div className="arca-card-elevated mx-8 rounded-2xl border border-hairline bg-panel px-5">
         {detail.kind === "login" && (
           <>
             <Row label="User name">

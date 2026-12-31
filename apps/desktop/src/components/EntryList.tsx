@@ -146,16 +146,25 @@ export function EntryList({
   };
 
   return (
-    <div className="flex w-[340px] shrink-0 flex-col border-r border-hairline bg-panel">
-      <div className="flex h-12 items-center justify-between px-4">
-        <h2 className="text-[15px] font-bold text-neutral-100">{title}</h2>
+    <div className="flex w-[348px] shrink-0 flex-col border-r border-hairline bg-panel">
+      <div className="flex h-13 items-center justify-between border-b border-hairline/70 px-4">
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 className="truncate text-[15px] font-semibold tracking-tight text-neutral-50">
+            {title}
+          </h2>
+          {items.length > 0 && (
+            <span className="rounded-full bg-fill/6 px-2 py-0.5 text-[11px] font-medium tabular-nums text-neutral-400">
+              {items.length}
+            </span>
+          )}
+        </div>
         {onAdd && (
           <button
             onClick={onAdd}
-            className="rounded-md p-1 text-accent hover:bg-fill/5"
+            className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent/15 text-accent ring-1 ring-accent/25 transition-all hover:bg-accent hover:text-white"
             title="Add item"
           >
-            <PlusIcon className="h-5 w-5" />
+            <PlusIcon className="h-4 w-4" />
           </button>
         )}
       </div>
@@ -356,8 +365,10 @@ function Row({
 }) {
   return (
     <div
-      className={`group flex w-full items-center gap-1.5 rounded-lg pr-2 transition-colors ${
-        isSel ? "bg-accent/90" : "hover:bg-fill/5"
+      className={`group my-0.5 flex w-full items-center gap-1.5 rounded-xl pr-2.5 transition-all ${
+        isSel
+          ? "bg-accent/18 ring-1 ring-accent/35 shadow-xs"
+          : "hover:bg-fill/5"
       }`}
     >
       {/* Checkbox: hidden until row hover, forced visible once a selection is
@@ -370,11 +381,11 @@ function Row({
         }}
         title={checked ? "Deselect" : "Select"}
         aria-pressed={checked}
-        className={`ml-1 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[5px] border transition ${
+        className={`ml-1.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[6px] border transition ${
           checked
             ? "border-accent bg-accent text-white"
             : isSel
-              ? "border-white/60 text-white"
+              ? "border-accent/60 text-accent"
               : "border-neutral-600 text-transparent"
         } ${
           checked || selectionActive
@@ -387,13 +398,13 @@ function Row({
 
       <button
         onClick={(e) => onActivate(item.id, e)}
-        className="flex min-w-0 flex-1 select-none items-center gap-3 py-2 text-left"
+        className="flex min-w-0 flex-1 select-none items-center gap-3 py-2.5 text-left"
       >
         <Tile letter={item.letter} seed={item.title || item.id} />
         <div className="min-w-0 flex-1">
           <div
-            className={`truncate text-[13px] font-semibold ${
-              isSel ? "text-white" : "text-neutral-100"
+            className={`truncate text-[13px] font-semibold tracking-tight ${
+              isSel ? "text-neutral-50" : "text-neutral-100"
             }`}
           >
             {item.title || "Untitled"}
@@ -401,7 +412,7 @@ function Row({
           {item.subtitle && (
             <div
               className={`truncate text-[12px] ${
-                isSel ? "text-white/80" : "text-neutral-500"
+                isSel ? "text-neutral-300" : "text-neutral-500"
               }`}
             >
               {item.subtitle}
@@ -411,25 +422,17 @@ function Row({
             (issuesById && issuesById.get(item.id))) && (
             <div className="mt-1 flex flex-wrap gap-1">
               {item.kind === "passkey" && (
-                <span
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                    isSel
-                      ? "bg-white/20 text-white"
-                      : "bg-accent/15 text-accent"
-                  }`}
-                >
+                <span className="rounded-md bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent ring-1 ring-accent/25">
                   Passkey
                 </span>
               )}
               {(issuesById?.get(item.id) ?? []).map((tag) => (
                 <span
                   key={tag}
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                    isSel
-                      ? "bg-white/20 text-white"
-                      : tag === "breached"
-                        ? "bg-red-500/15 text-red-400"
-                        : "bg-amber-500/15 text-amber-400"
+                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                    tag === "breached"
+                      ? "bg-red-500/15 text-red-400 ring-1 ring-red-500/25"
+                      : "bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
                   }`}
                 >
                   {ISSUE_LABEL[tag]}
@@ -440,7 +443,7 @@ function Row({
         </div>
         <div
           className={`flex items-center gap-1.5 ${
-            isSel ? "text-white/80" : "text-neutral-600"
+            isSel ? "text-accent" : "text-neutral-600 group-hover:text-neutral-400"
           }`}
         >
           {item.hasTotp && <ClockIcon className="h-4 w-4" />}

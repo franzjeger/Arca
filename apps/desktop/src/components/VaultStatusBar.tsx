@@ -35,9 +35,12 @@ export function VaultStatusBar({ onOpenSettings, conflictCount = 0, onReviewConf
     ? ` Last backup ${new Date(backup.lastSuccessUnix * 1000).toLocaleString()}.`
     : "";
   const failure = actionError ?? error ?? status?.lastError;
-  return <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-hairline px-4 py-2 text-[11px] text-neutral-400">
+  return <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-hairline bg-sidebar/70 px-4 py-2 text-[11px] text-neutral-400">
     {conflictCount > 0 && <button onClick={onReviewConflicts} className="font-medium text-amber-400 hover:underline">Review {conflictCount} sync conflict{conflictCount === 1 ? "" : "s"}</button>}
-    <span role="status">{failure ? "Saved locally · Sync needs attention" : syncLabel(status)}</span>
+    <span className="inline-flex items-center gap-1.5" role="status">
+      <span className={`h-1.5 w-1.5 rounded-full ${failure ? "bg-amber-400" : "bg-green-400"}`} aria-hidden="true" />
+      {failure ? "Saved locally · Sync needs attention" : syncLabel(status)}
+    </span>
     {failure && <span className="text-amber-400">{failure}</span>}
     {needsPassword && <button className="text-accent hover:underline" onClick={() => setAskingPassword(true)}>Enter new password</button>}
     {rolledBack.length > 0 && <>

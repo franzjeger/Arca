@@ -656,10 +656,7 @@ pub(super) fn request_consent(app: &AppHandle, ctx: &ConsentContext) -> bool {
         }),
     );
     // Surface the prompt over the browser the user is filling into.
-    if let Some(win) = app.get_webview_window("main") {
-        let _ = win.show();
-        let _ = win.set_focus();
-    }
+    super::server::surface_window_for_prompt(app);
     let approved = rx.recv_timeout(CONSENT_TIMEOUT).unwrap_or(false);
     // Drop the sender if it's still registered (timeout path).
     if let Ok(mut map) = app.state::<PendingConsents>().0.lock() {

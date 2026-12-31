@@ -240,20 +240,20 @@ export function LockScreen({
   }, [canBiometric, autoLocked, keyPresent]);
 
   return (
-    <div className="flex flex-1 items-center justify-center bg-canvas">
-      <div className="w-80">
+    <div className="arca-lock-bg flex flex-1 items-center justify-center p-6">
+      <div className="arca-card-elevated w-full max-w-[380px] rounded-3xl border border-hairline bg-panel/90 p-7 backdrop-blur-md">
         <div className="mb-6 flex flex-col items-center gap-3">
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-accent/15 ring-1 ring-accent/30">
-            <LockIcon className="h-8 w-8 text-accent" />
+          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-accent/15 ring-1 ring-accent/35 shadow-[0_0_24px_rgba(59,130,246,0.22)]">
+            <LockIcon className="h-7 w-7 text-accent" />
           </div>
-          <h1 className="text-[17px] font-semibold text-neutral-100">
+          <h1 className="text-[19px] font-bold tracking-tight text-neutral-50">
             {restoring
               ? "Restore your vault"
               : creating
                 ? "Create your vault"
                 : "Unlock Arca"}
           </h1>
-          <p className="text-center text-[12px] leading-relaxed text-neutral-500">
+          <p className="text-center text-[12.5px] leading-relaxed text-neutral-400">
             {restoring
               ? account
                 ? `Signed in as ${account}. Enter the master password of your existing vault to download and unlock it.`
@@ -279,14 +279,14 @@ export function LockScreen({
             e.preventDefault();
             void submit();
           }}
-          className="space-y-2.5"
+          className="space-y-3"
         >
           {restoring && !account ? (
             <button
               type="button"
               disabled={busy}
               onClick={() => void connectGoogle()}
-              className="w-full rounded-lg bg-accent py-2.5 text-[14px] font-medium text-white hover:bg-accent/90 disabled:opacity-60"
+              className="w-full rounded-xl bg-accent py-2.5 text-[14px] font-semibold text-white shadow-sm transition-all hover:bg-accent/90 disabled:opacity-60"
             >
               {busy ? "Waiting for the browser…" : "Sign in with Google"}
             </button>
@@ -297,7 +297,7 @@ export function LockScreen({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Master password"
-              className="w-full rounded-lg bg-fill/5 px-3 py-2.5 text-[14px] text-neutral-100 outline-hidden ring-1 ring-line/10 focus:ring-accent/60"
+              className="w-full rounded-xl bg-fill/5 px-3.5 py-2.5 text-[14px] text-neutral-100 outline-hidden ring-1 ring-line/12 transition-all focus:bg-fill/8 focus:ring-accent/60"
             />
           )}
           {creating && !restoring && (
@@ -306,14 +306,14 @@ export function LockScreen({
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
               placeholder="Confirm master password"
-              className="w-full rounded-lg bg-fill/5 px-3 py-2.5 text-[14px] text-neutral-100 outline-hidden ring-1 ring-line/10 focus:ring-accent/60"
+              className="w-full rounded-xl bg-fill/5 px-3.5 py-2.5 text-[14px] text-neutral-100 outline-hidden ring-1 ring-line/12 transition-all focus:bg-fill/8 focus:ring-accent/60"
             />
           )}
 
           {error && <p className="px-1 text-[12px] text-red-400">{error}</p>}
 
           {previousTyped && (
-            <div className="space-y-2 rounded-lg bg-fill/5 p-3 ring-1 ring-line/10">
+            <div className="space-y-2 rounded-xl bg-fill/5 p-3.5 ring-1 ring-line/10">
               <p className="text-[12px] leading-relaxed text-neutral-400">
                 Didn't change it? Then a copy in your Google Drive claims a new
                 master password, and someone else may know your password and
@@ -323,7 +323,7 @@ export function LockScreen({
                 type="button"
                 disabled={busy}
                 onClick={() => void deny()}
-                className="w-full rounded-lg bg-fill/5 py-2 text-[13px] font-medium text-neutral-100 ring-1 ring-line/15 hover:bg-fill/10 disabled:opacity-60"
+                className="w-full rounded-xl bg-fill/6 py-2 text-[13px] font-medium text-neutral-100 ring-1 ring-line/15 transition-colors hover:bg-fill/10 disabled:opacity-60"
               >
                 I didn't change it: unlock with this password
               </button>
@@ -334,7 +334,7 @@ export function LockScreen({
             <button
               type="submit"
               disabled={busy}
-              className="w-full rounded-lg bg-accent py-2.5 text-[14px] font-medium text-white hover:bg-accent/90 disabled:opacity-60"
+              className="w-full rounded-xl bg-accent py-2.5 text-[14px] font-semibold text-white shadow-[0_6px_18px_rgba(59,130,246,0.28)] transition-all hover:bg-accent/90 disabled:opacity-60"
             >
               {busy
                 ? "Please wait…"
@@ -359,7 +359,7 @@ export function LockScreen({
               setPassword("");
               setRestoring(!restoring);
             }}
-            className="mt-3 w-full rounded-lg bg-fill/5 py-2.5 text-[14px] font-medium text-neutral-100 ring-1 ring-line/15 hover:bg-fill/10 disabled:opacity-60"
+            className="mt-3 w-full rounded-xl bg-fill/5 py-2.5 text-[13.5px] font-medium text-neutral-100 ring-1 ring-line/12 transition-colors hover:bg-fill/10 disabled:opacity-60"
           >
             {restoring
               ? "Back — create a new vault instead"
@@ -375,9 +375,9 @@ export function LockScreen({
             type="button"
             disabled={busy}
             onClick={() => void useKey(false)}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-fill/5 py-2.5 text-[14px] font-medium text-neutral-100 ring-1 ring-line/15 hover:bg-fill/10 disabled:opacity-60"
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-fill/5 py-2.5 text-[13.5px] font-medium text-neutral-100 ring-1 ring-line/12 transition-colors hover:bg-fill/10 disabled:opacity-60"
           >
-            <KeyIcon className="h-4 w-4" />
+            <KeyIcon className="h-4 w-4 text-accent" />
             Unlock with USB key
           </button>
         )}
@@ -386,9 +386,9 @@ export function LockScreen({
             type="button"
             disabled={busy}
             onClick={() => void quick(false)}
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-fill/5 py-2.5 text-[14px] font-medium text-neutral-100 ring-1 ring-line/15 hover:bg-fill/10 disabled:opacity-60"
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-accent/12 py-2.5 text-[13.5px] font-medium text-neutral-100 ring-1 ring-accent/30 transition-all hover:bg-accent/20 disabled:opacity-60"
           >
-            <TouchIdIcon className="h-4 w-4" />
+            <TouchIdIcon className="h-4 w-4 text-accent" />
             Use quick unlock
           </button>
         )}

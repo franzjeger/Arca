@@ -139,6 +139,19 @@ pub(super) fn try_device_unlock(state: &Mutex<AppState>) -> bool {
     unlocked
 }
 
+/// Surface the main window for an interactive prompt (consent, passkey choice,
+/// or master-password unlock). Requests critical user attention so Wayland
+/// compositors (and KWin scripts) know this is an explicit auth prompt even
+/// while another app is fullscreen on a different Space.
+pub(super) fn surface_window_for_prompt(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.request_user_attention(Some(tauri::UserAttentionType::Critical));
+        let _ = window.set_focus();
+    }
+}
+
 /// Bring the main window forward and ask the frontend for a master-password
 /// unlock.
 ///
@@ -148,11 +161,7 @@ pub(super) fn try_device_unlock(state: &Mutex<AppState>) -> bool {
 /// this the browser is left asking a vault that never opens.
 pub(super) fn ask_window_to_unlock(app: Option<&AppHandle>) {
     let Some(app) = app else { return };
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    }
+    surface_window_for_prompt(app);
     let _ = app.emit("unlock-requested", ());
 }
 

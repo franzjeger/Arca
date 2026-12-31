@@ -861,11 +861,18 @@ pub(super) fn approve_passkey_inner(
             Err(_) => None,
         };
     }
-    // Windows/Linux: the OS platform-authenticator (Windows Hello) dialog can't
-    // receive keyboard input when invoked from our background bridge thread, so
-    // we do user verification in our OWN window instead — the user re-enters the
-    // master password. A correct password is a genuine user-verification factor
-    // (the very secret that unlocks the vault), so we may honestly set UV=1.
+    // Linux: when `fprintd` has enrolled fingerprints and the user has not
+    // explicitly forced master-password re-entry, authenticate directly via
+    // fingerprint (with a floating system Touch ID notification) — matching
+    // macOS without needing to leave a fullscreen browser window.
+    #[cfg(target_os = "linux")]
+    if app.is_some() && !require_password && crate::biometric::available() {
+        return match crate::biometric::authenticate(app, &reason) {
+            Ok(()) => Some(true),
+            Err(_) => None,
+        };
+    }
+    // Windows/Linux fallback: do user verification in our OWN window instead.
     #[cfg(not(target_os = "macos"))]
     if let Some(app) = app {
         return request_passkey_verification(app, rp_id, is_create, require_password);
@@ -915,10 +922,7 @@ pub(super) fn request_passkey_verification(
             "requirePassword": require_password,
         }),
     );
-    if let Some(win) = app.get_webview_window("main") {
-        let _ = win.show();
-        let _ = win.set_focus();
-    }
+    super::server::surface_window_for_prompt(app);
     let verified = rx.recv_timeout(CONSENT_TIMEOUT).unwrap_or(false);
     if let Ok(mut map) = app.state::<PendingVerifications>().0.lock() {
         map.remove(&verify_id);
@@ -949,10 +953,7 @@ pub(super) fn request_passkey_choice(
         )
         .is_ok();
     if emitted {
-        if let Some(win) = app.get_webview_window("main") {
-            let _ = win.show();
-            let _ = win.set_focus();
-        }
+        super::server::surface_window_for_prompt(app);
     }
     let choice = if emitted {
         rx.recv_timeout(CONSENT_TIMEOUT).ok().flatten()

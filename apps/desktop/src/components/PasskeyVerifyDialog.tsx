@@ -61,12 +61,12 @@ export function PasskeyVerifyDialog({
 
   return (
     <Dialog label="Verify passkey" onClose={cancel} dismissible={!busy}>
-      <div className="w-full max-w-sm rounded-2xl border border-hairline bg-panel shadow-2xl">
-        <div className="flex flex-col items-center gap-3 px-6 pb-2 pt-6 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-accent/15 ring-1 ring-accent/30">
+      <div className="arca-card-elevated w-full max-w-sm rounded-3xl border border-hairline bg-panel">
+        <div className="flex flex-col items-center gap-3 px-7 pb-2 pt-7 text-center">
+          <div className="flex h-13 w-13 items-center justify-center rounded-2xl bg-accent/15 ring-1 ring-accent/35">
             <KeyIcon className="h-6 w-6 text-accent" />
           </div>
-          <h2 className="text-[15px] font-semibold text-neutral-100">
+          <h2 className="text-[16px] font-semibold tracking-tight text-neutral-50">
             {request.isCreate
               ? "Create a new passkey?"
               : "Sign in with your passkey"}
@@ -110,7 +110,7 @@ export function PasskeyVerifyDialog({
         </div>
 
         <form
-          className="px-6 pb-5 pt-3"
+          className="px-7 pb-6 pt-3"
           onSubmit={(e) => {
             e.preventDefault();
             void submit();
@@ -123,15 +123,15 @@ export function PasskeyVerifyDialog({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Master password"
-              className="w-full rounded-lg border border-hairline bg-canvas px-3 py-2.5 text-[14px] text-neutral-100 outline-hidden focus:border-accent"
+              className="w-full rounded-xl bg-fill/5 px-3.5 py-2.5 text-[14px] text-neutral-100 outline-hidden ring-1 ring-line/12 transition-all focus:bg-fill/8 focus:ring-accent/60"
             />
           )}
           {error && <p className="mt-2 text-[12px] text-red-400">{error}</p>}
-          <div className="mt-4 flex gap-2">
+          <div className="mt-4 flex gap-2.5">
             <button
               type="button"
               onClick={cancel}
-              className="flex-1 rounded-lg border border-hairline py-2.5 text-[13px] text-neutral-200 hover:bg-fill/5"
+              className="flex-1 rounded-xl bg-fill/5 py-2.5 text-[13px] font-medium text-neutral-200 ring-1 ring-line/12 transition-colors hover:bg-fill/10"
             >
               Cancel
             </button>
@@ -139,7 +139,7 @@ export function PasskeyVerifyDialog({
               type="submit"
               autoFocus={!needsPassword}
               disabled={busy || ((needsPassword || !!error) && !password)}
-              className="flex-1 rounded-lg bg-accent py-2.5 text-[13px] font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+              className="flex-1 rounded-xl bg-accent py-2.5 text-[13px] font-semibold text-white shadow-[0_4px_14px_rgba(59,130,246,0.3)] transition-all hover:bg-accent/90 disabled:opacity-50"
             >
               {busy
                 ? "Verifying…"

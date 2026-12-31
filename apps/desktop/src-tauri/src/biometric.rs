@@ -124,17 +124,21 @@ pub use linux::{authenticate, available, cancel};
 #[cfg(target_os = "linux")]
 mod linux {
     use serde::Serialize;
+    use std::collections::HashMap;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{mpsc, Arc, Mutex};
     use std::time::{Duration, Instant};
     use tauri::Emitter;
     use zbus::blocking::{Connection, Proxy};
-    use zbus::zvariant::OwnedObjectPath;
+    use zbus::zvariant::{OwnedObjectPath, Value};
 
     const FPRINT_DEST: &str = "net.reactivated.Fprint";
     const FPRINT_MANAGER_PATH: &str = "/net/reactivated/Fprint/Manager";
     const FPRINT_MANAGER_IFACE: &str = "net.reactivated.Fprint.Manager";
     const FPRINT_DEVICE_IFACE: &str = "net.reactivated.Fprint.Device";
+    const NOTIFY_DEST: &str = "org.freedesktop.Notifications";
+    const NOTIFY_PATH: &str = "/org/freedesktop/Notifications";
+    const NOTIFY_IFACE: &str = "org.freedesktop.Notifications";
     const VERIFY_TIMEOUT: Duration = Duration::from_secs(30);
     const POLL_STEP: Duration = Duration::from_millis(80);
 
@@ -204,9 +208,68 @@ mod linux {
         default_device_path(&conn).is_some_and(|path| has_enrolled_prints(&conn, &path))
     }
 
+    /// Floating desktop notification shown while `fprintd` waits for a finger.
+    /// Critical + transient urgency lets KDE Plasma / GNOME paint the prompt
+    /// directly over fullscreen apps without stealing keyboard focus or
+    /// switching virtual desktops, then dismiss it automatically on completion.
+    struct DesktopNotice {
+        conn: Option<Connection>,
+        id: u32,
+    }
+
+    impl DesktopNotice {
+        fn new() -> Self {
+            Self {
+                conn: Connection::session().ok(),
+                id: 0,
+            }
+        }
+
+        fn show(&mut self, reason: &str, hint: &str) {
+            let Some(conn) = &self.conn else { return };
+            let Ok(proxy) = Proxy::new(conn, NOTIFY_DEST, NOTIFY_PATH, NOTIFY_IFACE) else {
+                return;
+            };
+            let mut hints: HashMap<&str, Value<'_>> = HashMap::new();
+            hints.insert("urgency", Value::U8(2));
+            hints.insert("transient", Value::Bool(true));
+            hints.insert("category", Value::from("device"));
+            let body = format!("{hint}\nArca is trying to {reason}.");
+            let actions: Vec<&str> = Vec::new();
+            if let Ok(id) = proxy.call::<_, _, u32>(
+                "Notify",
+                &(
+                    "Arca",
+                    self.id,
+                    "arca",
+                    "Touch ID — Arca",
+                    body.as_str(),
+                    actions,
+                    hints,
+                    30_000i32,
+                ),
+            ) {
+                self.id = id;
+            }
+        }
+
+        fn close(&mut self) {
+            if self.id == 0 {
+                return;
+            }
+            if let Some(conn) = &self.conn {
+                if let Ok(proxy) = Proxy::new(conn, NOTIFY_DEST, NOTIFY_PATH, NOTIFY_IFACE) {
+                    let _: Result<(), _> = proxy.call("CloseNotification", &(self.id,));
+                }
+            }
+            self.id = 0;
+        }
+    }
+
     struct ClaimGuard<'a> {
         device: Proxy<'a>,
         app: Option<&'a tauri::AppHandle>,
+        notice: DesktopNotice,
     }
 
     impl Drop for ClaimGuard<'_> {
@@ -216,6 +279,7 @@ mod linux {
             if let Ok(mut slot) = ACTIVE_CANCEL.lock() {
                 *slot = None;
             }
+            self.notice.close();
             emit_prompt(self.app, false, None, None);
         }
     }
@@ -285,9 +349,10 @@ mod linux {
         if let Ok(mut slot) = ACTIVE_CANCEL.lock() {
             *slot = Some(Arc::clone(&cancelled));
         }
-        let _guard = ClaimGuard {
+        let mut guard = ClaimGuard {
             device: device.clone(),
             app,
+            notice: DesktopNotice::new(),
         };
 
         let signals = device
@@ -298,6 +363,7 @@ mod linux {
             .call("VerifyStart", &("any",))
             .map_err(|e| format!("Could not start fingerprint verification ({e})."))?;
 
+        guard.notice.show(reason, "Touch the fingerprint sensor.");
         emit_prompt(
             app,
             true,
@@ -321,7 +387,7 @@ mod linux {
             }
         });
 
-        wait_for_match(app, reason, &cancelled, &rx)
+        wait_for_match(app, reason, &cancelled, &rx, &mut guard.notice)
     }
 
     fn wait_for_match(
@@ -329,6 +395,7 @@ mod linux {
         reason: &str,
         cancelled: &AtomicBool,
         rx: &mpsc::Receiver<(String, bool)>,
+        notice: &mut DesktopNotice,
     ) -> Result<(), String> {
         let deadline = Instant::now() + VERIFY_TIMEOUT;
         loop {
@@ -341,7 +408,10 @@ mod linux {
             match rx.recv_timeout(POLL_STEP) {
                 Ok((status, done)) => match classify_status(&status, done) {
                     VerifyOutcome::Matched => return Ok(()),
-                    VerifyOutcome::Retry(hint) => emit_prompt(app, true, Some(reason), Some(hint)),
+                    VerifyOutcome::Retry(hint) => {
+                        notice.show(reason, hint);
+                        emit_prompt(app, true, Some(reason), Some(hint));
+                    }
                     VerifyOutcome::Failed(msg) => return Err(msg.to_string()),
                 },
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
