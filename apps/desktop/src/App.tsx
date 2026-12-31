@@ -55,6 +55,7 @@ import { EntryList } from "./components/EntryList";
 import { DetailPane } from "./components/DetailPane";
 import { LockScreen } from "./components/LockScreen";
 import { BiometricPromptDialog } from "./components/BiometricPromptDialog";
+import { CommandPalette } from "./components/CommandPalette";
 import { TouchIdBanner } from "./components/TouchIdBanner";
 import { AppDialogs } from "./components/AppDialogs";
 import { Toast } from "./components/Toast";
@@ -81,6 +82,7 @@ export default function App() {
   type Editor = { id: string | null; kind: EditorKind | "ssh" };
   const [editing, setEditing] = useState<Editor | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [conflictsOpen, setConflictsOpen] = useState(false);
   const [passkeyChoice, setPasskeyChoice] = useState<PasskeyChoiceRequest | null>(null);
   const [consent, setConsent] = useState<FillConsent | null>(null);
@@ -97,6 +99,22 @@ export default function App() {
     done: number;
     total: number;
   } | null>(null);
+
+  // Global Cmd/Ctrl+K quick search palette while the vault is unlocked.
+  useEffect(() => {
+    if (!status?.unlocked) {
+      setPaletteOpen(false);
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [status?.unlocked]);
 
   const loadItems = useCallback(async () => {
     try {
@@ -614,6 +632,22 @@ export default function App() {
       </div>
 
       <VaultStatusBar onOpenSettings={() => setSettingsOpen(true)} conflictCount={items.filter(isSyncConflict).length} onReviewConflicts={() => setConflictsOpen(true)} onToast={setToast} />
+      {paletteOpen && (
+        <CommandPalette
+          items={items}
+          onClose={() => setPaletteOpen(false)}
+          onSelectItem={(item) => {
+            setCategory("all");
+            setSearch("");
+            clearSelection();
+            setSelectedId(item.id);
+          }}
+          onAddLogin={() => setEditing({ id: null, kind: "login" })}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onLock={handleLock}
+          onToast={setToast}
+        />
+      )}
       <AppDialogs
         items={items}
         status={status}
@@ -657,9 +691,20 @@ function Shell({ children }: { children: ReactNode }) {
 
 function EmptyDetail() {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center bg-canvas text-neutral-600">
-      <KeyIcon className="h-10 w-10" />
-      <p className="mt-3 text-[13px]">Select an item to view its details</p>
+    <div className="flex flex-1 flex-col items-center justify-center bg-canvas p-8 text-center">
+      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-fill/4 text-neutral-500 ring-1 ring-line/8">
+        <KeyIcon className="h-7 w-7" />
+      </div>
+      <p className="mt-4 text-[14px] font-medium text-neutral-300">
+        Select an item to view its details
+      </p>
+      <p className="mt-1.5 text-[12px] text-neutral-500">
+        Press{" "}
+        <kbd className="rounded-md bg-fill/6 px-1.5 py-0.5 text-[11px] font-medium text-neutral-300 ring-1 ring-line/10">
+          Ctrl+K
+        </kbd>{" "}
+        to search or run quick actions
+      </p>
     </div>
   );
 }

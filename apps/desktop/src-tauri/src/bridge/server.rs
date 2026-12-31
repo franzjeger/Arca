@@ -139,6 +139,47 @@ pub(super) fn try_device_unlock(state: &Mutex<AppState>) -> bool {
     unlocked
 }
 
+#[cfg(target_os = "linux")]
+static LINUX_UNLOCK_GATE: Mutex<()> = Mutex::new(());
+
+/// Serialized Linux biometric unlock for the browser bridge, mirroring macOS
+/// `protected_unlock`: only one fingerprint prompt runs at a time, a pending
+/// master-password change is respected, and a lock/switch mid-prompt cannot
+/// silently unlock a stale session.
+#[cfg(target_os = "linux")]
+fn linux_biometric_unlock(
+    state: &Mutex<AppState>,
+    app: Option<&AppHandle>,
+    reason: &str,
+) -> Result<(), &'static str> {
+    let Ok(_guard) = LINUX_UNLOCK_GATE.try_lock() else {
+        return Err("unlock_in_progress");
+    };
+    let generation = {
+        let st = state.lock().map_err(|_| "internal")?;
+        if st.vault.as_ref().is_some_and(|v| v.is_unlocked()) {
+            return Ok(());
+        }
+        if crate::pending_change::pending(&st).is_some() {
+            return Err("password_changed");
+        }
+        st.unlock_generation
+    };
+    crate::biometric::authenticate(app, reason).map_err(|_| "biometric_failed")?;
+    let still_current = state
+        .lock()
+        .map(|st| st.unlock_generation == generation)
+        .unwrap_or(false);
+    if !still_current {
+        return Err("unlock_cancelled");
+    }
+    if try_device_unlock(state) {
+        Ok(())
+    } else {
+        Err("device_unlock_unavailable")
+    }
+}
+
 /// Surface the main window for an interactive prompt (consent, passkey choice,
 /// or master-password unlock). Requests critical user attention so Wayland
 /// compositors (and KWin scripts) know this is an explicit auth prompt even
@@ -363,35 +404,34 @@ pub(super) fn unlock_for_request(
             return RequestUnlock::Verified;
         }
         Err(failure)
-            if failure.code == "biometric_failed" || failure.code == "unlock_cancelled" =>
+            if failure.code == "biometric_failed"
+                || failure.code == "unlock_cancelled"
+                || failure.code == "unlock_in_progress" =>
         {
             return RequestUnlock::Declined;
         }
-        // No quick unlock, a key that no longer fits, a password changed
-        // elsewhere, or another prompt already up: the window can say which.
+        // No quick unlock, a key that no longer fits, or a password
+        // changed elsewhere: the window can say which.
         Err(_) => {}
+    }
+    #[cfg(target_os = "linux")]
+    if crate::biometric::available() {
+        match linux_biometric_unlock(state, Some(app), reason) {
+            Ok(()) => {
+                crate::session::unlocked(app);
+                return RequestUnlock::Verified;
+            }
+            Err("biometric_failed" | "unlock_cancelled" | "unlock_in_progress") => {
+                return RequestUnlock::Declined;
+            }
+            Err(_) => {}
+        }
     }
     #[cfg(target_os = "windows")]
     if crate::biometric::available() {
         if crate::biometric::authenticate(Some(app), reason).is_ok() && try_device_unlock(state) {
             crate::session::unlocked(app);
             return RequestUnlock::Verified;
-        }
-    }
-    #[cfg(target_os = "linux")]
-    if crate::biometric::available() {
-        // Touch ID on Linux paints a floating system notification over
-        // fullscreen apps without stealing focus from the browser or tripping
-        // `lock_on_blur`. Only surface the main window if quick unlock itself
-        // is disabled/stale after a matching fingerprint.
-        match crate::biometric::authenticate(Some(app), reason) {
-            Ok(()) => {
-                if try_device_unlock(state) {
-                    crate::session::unlocked(app);
-                    return RequestUnlock::Verified;
-                }
-            }
-            Err(_) => return RequestUnlock::Declined,
         }
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
@@ -602,15 +642,17 @@ pub(super) fn unlock_for_browser(ctx: &mut Ctx) -> Response {
                 }
                 Err(_) => false,
             };
+            #[cfg(target_os = "linux")]
+            let unlocked = match linux_biometric_unlock(state, app, "unlock your password vault") {
+                Ok(()) => true,
+                Err("unlock_in_progress") => return Response::UnlockRequested,
+                Err("biometric_failed" | "unlock_cancelled") => return error("unlock_cancelled"),
+                Err(_) => false,
+            };
             #[cfg(target_os = "windows")]
             let unlocked = crate::biometric::authenticate(app, "unlock your password vault")
                 .is_ok()
                 && try_device_unlock(state);
-            #[cfg(target_os = "linux")]
-            let unlocked = match crate::biometric::authenticate(app, "unlock your password vault") {
-                Ok(()) => try_device_unlock(state),
-                Err(_) => return error("unlock_cancelled"),
-            };
             // Touch ID succeeding is not the vault opening. Quick unlock may
             // never have been enabled, or its device key may no longer unwrap
             // this header (a restored file, a peer's header, an interrupted

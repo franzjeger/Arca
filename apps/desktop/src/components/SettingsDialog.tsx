@@ -270,10 +270,12 @@ export function SettingsDialog({
   return (
     <Dialog label="Settings" onClose={onClose} dismissible={!busy && !savingSettings}>
       {reauthentication.dialog}
-      <div className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-2xl border border-hairline bg-panel shadow-2xl">
-        <div className="flex items-center gap-2 border-b border-hairline px-5 py-3.5">
-          <GearIcon className="h-5 w-5 text-accent" />
-          <h2 className="text-[15px] font-semibold text-neutral-100">
+      <div className="arca-card-elevated flex max-h-[85vh] w-full max-w-lg flex-col rounded-3xl border border-hairline bg-panel">
+        <div className="flex items-center gap-2.5 border-b border-hairline px-6 py-4">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent/15 text-accent ring-1 ring-accent/25">
+            <GearIcon className="h-4 w-4" />
+          </span>
+          <h2 className="text-[16px] font-semibold tracking-tight text-neutral-50">
             Settings
           </h2>
         </div>
@@ -299,7 +301,7 @@ export function SettingsDialog({
                 get says "locked" without saying which setting locked it. */}
             <ToggleRow
               label="Lock when window loses focus"
-              hint="Strictest option. Filling from the browser still works — Arca holds off locking for a minute after the browser asks it to unlock — but every fill after that minute needs you to unlock again."
+              hint="Strictest option. Note: browser bookmark mirroring hides Arca's folder whenever the vault is locked — if you use mirrored bookmarks, prefer 'Require Touch ID before autofill' below instead."
               checked={settings.lockOnBlur}
               onChange={(v) => apply({ lockOnBlur: v })}
             />
@@ -537,6 +539,12 @@ export function SettingsDialog({
               hint="Ask for an explicit Allow/Deny in this app before a password is filled into the browser. On by default, so even a compromised extension cannot take a password without you seeing it."
               checked={settings.confirmAutofill}
               onChange={(v) => apply({ confirmAutofill: v })}
+            />
+            <ToggleRow
+              label="Require Touch ID before autofill"
+              hint="Ask for a fingerprint check before releasing a password to the browser, even while Arca stays unlocked (e.g. so mirrored bookmarks remain visible)."
+              checked={!!settings.biometricAutofill}
+              onChange={(v) => apply({ biometricAutofill: v })}
             />
             <ToggleRow
               label="Offer to save new logins"

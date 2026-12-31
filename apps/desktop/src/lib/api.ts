@@ -279,6 +279,8 @@ export interface Settings {
   lockOnBlur: boolean;
   clipboardClearSecs: number;
   confirmAutofill: boolean;
+  /** Require Touch ID / fingerprint before filling a login, even while unlocked. */
+  biometricAutofill?: boolean;
   savePrompt: boolean;
   handlePasskeys: boolean;
   /** Ask for the master password on every passkey use (stricter than the

@@ -33,6 +33,11 @@ pub struct Settings {
     /// credential to the browser extension. On by default (THREAT_MODEL T11):
     /// the app is the final approver even if the extension is compromised.
     pub confirm_autofill: bool,
+    /// Require a fresh biometric (Touch ID / fingerprint) check before filling
+    /// a login into the browser, even when the vault is already unlocked. Lets
+    /// users keep the vault unlocked (e.g. for mirrored browser bookmarks) while
+    /// still gating every credential fill behind fingerprint verification.
+    pub biometric_autofill: bool,
     /// Offer to save a new (or changed) login when you submit a form the vault
     /// doesn't already know. On by default.
     pub save_prompt: bool,
@@ -59,6 +64,7 @@ impl Default for Settings {
             lock_on_blur: false,
             clipboard_clear_secs: 30,
             confirm_autofill: true,
+            biometric_autofill: false,
             save_prompt: true,
             handle_passkeys: true,
             passkey_reprompt: false,
@@ -294,6 +300,7 @@ mod tests {
             lock_on_blur: false,
             clipboard_clear_secs: 15,
             confirm_autofill: true,
+            biometric_autofill: true,
             save_prompt: false,
             handle_passkeys: false,
             passkey_reprompt: true,

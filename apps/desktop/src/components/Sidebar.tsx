@@ -56,7 +56,7 @@ export function Sidebar({
             className="w-full bg-transparent text-[13px] text-neutral-100 placeholder-neutral-500 outline-hidden"
             spellCheck={false}
           />
-          {search && (
+          {search ? (
             <button
               type="button"
               onClick={() => onSearch("")}
@@ -65,6 +65,10 @@ export function Sidebar({
             >
               ×
             </button>
+          ) : (
+            <kbd className="shrink-0 rounded-md bg-fill/6 px-1.5 py-0.5 text-[10px] font-medium text-neutral-500 ring-1 ring-line/10">
+              ^K
+            </kbd>
           )}
         </div>
       </div>
