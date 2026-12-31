@@ -1221,6 +1221,22 @@ pub async fn sync_connect(app: tauri::AppHandle) -> Result<String, CmdError> {
     .map_err(|_| CmdError::new("internal", "sign-in task failed"))?
 }
 
+/// Connect a self-hosted WebDAV folder (Nextcloud, OwnCloud, Synology, etc.).
+#[tauri::command]
+pub async fn sync_connect_webdav(
+    app: tauri::AppHandle,
+    url: String,
+    username: String,
+    password: String,
+) -> Result<String, CmdError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::sync::connect_webdav(&app, url, username, password)
+            .map_err(|m| CmdError::new("sync_connect_webdav", &m))
+    })
+    .await
+    .map_err(|_| CmdError::new("internal", "WebDAV connection task failed"))?
+}
+
 #[tauri::command]
 pub fn sync_disconnect(app: tauri::AppHandle) {
     crate::sync::disconnect(&app);

@@ -58,6 +58,7 @@ pub mod drive;
 pub mod engine;
 mod http;
 pub mod oauth;
+pub mod webdav;
 
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};

@@ -101,6 +101,10 @@ export function SettingsDialog({
   const [pwOpen, setPwOpen] = useState(false);
   const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
+  const [webdavOpen, setWebdavOpen] = useState(false);
+  const [webdavUrl, setWebdavUrl] = useState("");
+  const [webdavUser, setWebdavUser] = useState("");
+  const [webdavPass, setWebdavPass] = useState("");
   const { status: sync, setStatus: setSync, error: syncError } = useSyncStatus();
 
   const connectSync = async () => {
@@ -117,12 +121,33 @@ export function SettingsDialog({
     }
   };
 
+  const connectWebdav = async () => {
+    if (busy || !webdavUrl.trim()) return;
+    setBusy(true);
+    try {
+      const account = await api.syncConnectWebdav(
+        webdavUrl.trim(),
+        webdavUser.trim(),
+        webdavPass,
+      );
+      setWebdavPass("");
+      setWebdavOpen(false);
+      onToast(`Connected to WebDAV (${account})`);
+      await api.syncNow();
+      setSync(await api.syncStatus());
+    } catch (e) {
+      onToast(toastError(errorMessage(e)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const disconnectSync = async () => {
     setBusy(true);
     try {
       await api.syncDisconnect();
       setSync(await api.syncStatus());
-      onToast("Google sync disconnected");
+      onToast("Sync disconnected");
     } catch (e) {
       onToast(toastError(errorMessage(e)));
     } finally {
@@ -441,15 +466,21 @@ export function SettingsDialog({
               </button>
             </Row>
             <Row
-              label="Sync with Google Drive"
+              label={sync?.provider === "webdav" ? "Sync with WebDAV" : "Cloud sync"}
               hint={
                 sync?.connected
-                  ? `Connected as ${sync.account ?? "Google"}. The encrypted vault syncs to a hidden app folder in your Drive; Google only ever sees ciphertext.${
-                      sync.lastSyncUnix
-                        ? ` Last sync ${new Date(sync.lastSyncUnix * 1000).toLocaleTimeString()}.`
-                        : ""
-                    }${sync.lastError ? ` Last error: ${sync.lastError}` : ""}`
-                  : "Keep all your devices in sync via your own Google account. Only the encrypted vault file is uploaded; Google can never read your passwords."
+                  ? sync.provider === "webdav"
+                    ? `Synced via WebDAV (${sync.account ?? "self-hosted"}). Only encrypted ciphertext is uploaded.${
+                        sync.lastSyncUnix
+                          ? ` Last sync ${new Date(sync.lastSyncUnix * 1000).toLocaleTimeString()}.`
+                          : ""
+                      }${sync.lastError ? ` Last error: ${sync.lastError}` : ""}`
+                    : `Connected as ${sync.account ?? "Google"}. The encrypted vault syncs to a hidden app folder in your Drive; Google only ever sees ciphertext.${
+                        sync.lastSyncUnix
+                          ? ` Last sync ${new Date(sync.lastSyncUnix * 1000).toLocaleTimeString()}.`
+                          : ""
+                      }${sync.lastError ? ` Last error: ${sync.lastError}` : ""}`
+                  : "Keep all your devices in sync via Google Drive or your own WebDAV server (Nextcloud, OwnCloud, Synology). Only the encrypted vault file is uploaded."
               }
             >
               {sync?.connected ? (
@@ -472,16 +503,78 @@ export function SettingsDialog({
                   </button>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void connectSync()}
-                  className="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-medium text-white hover:bg-accent/90 disabled:opacity-50"
-                >
-                  Sign in with Google
-                </button>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setWebdavOpen((v) => !v)}
+                    className="rounded-lg border border-hairline px-3 py-1.5 text-[13px] text-neutral-200 hover:bg-fill/5 disabled:opacity-50"
+                  >
+                    {webdavOpen ? "Cancel" : "WebDAV…"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void connectSync()}
+                    className="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+                  >
+                    Sign in with Google
+                  </button>
+                </div>
               )}
             </Row>
+            {webdavOpen && !sync?.connected && (
+              <div className="mb-3 flex flex-col gap-2 rounded-xl border border-hairline bg-fill/5 p-3">
+                <p className="text-[12px] text-neutral-400">
+                  Enter the HTTPS URL of a folder on your WebDAV server. Credentials are saved in your OS keychain.
+                </p>
+                <input
+                  type="url"
+                  placeholder="https://cloud.example.com/remote.php/dav/files/user/Arca"
+                  value={webdavUrl}
+                  autoFocus
+                  onChange={(e) => setWebdavUrl(e.target.value)}
+                  className="rounded-lg bg-fill/5 px-3 py-2 text-[13px] text-neutral-100 outline-hidden ring-1 ring-line/10 placeholder-neutral-600 focus:ring-accent/60"
+                  spellCheck={false}
+                />
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="Username"
+                    value={webdavUser}
+                    onChange={(e) => setWebdavUser(e.target.value)}
+                    className="min-w-0 flex-1 rounded-lg bg-fill/5 px-3 py-2 text-[13px] text-neutral-100 outline-hidden ring-1 ring-line/10 placeholder-neutral-600 focus:ring-accent/60"
+                    spellCheck={false}
+                  />
+                  <input
+                    type="password"
+                    placeholder="Password / app token"
+                    value={webdavPass}
+                    onChange={(e) => setWebdavPass(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && void connectWebdav()}
+                    className="min-w-0 flex-1 rounded-lg bg-fill/5 px-3 py-2 text-[13px] text-neutral-100 outline-hidden ring-1 ring-line/10 placeholder-neutral-600 focus:ring-accent/60"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setWebdavOpen(false)}
+                    className="rounded-lg px-3 py-1.5 text-[13px] text-neutral-300 hover:bg-fill/5"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || !webdavUrl.trim()}
+                    onClick={() => void connectWebdav()}
+                    className="rounded-lg bg-accent px-4 py-1.5 text-[13px] font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+                  >
+                    Connect WebDAV
+                  </button>
+                </div>
+              </div>
+            )}
             {sync?.connected && <SyncDevices refreshKey={sync.lastSyncUnix} />}
             <Row
               label="Change master password"

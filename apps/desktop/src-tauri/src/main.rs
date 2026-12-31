@@ -384,6 +384,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::sync_adopt_password,
         commands::deny_password_change,
         commands::sync_connect,
+        commands::sync_connect_webdav,
         commands::sync_disconnect,
         commands::sync_status,
         commands::sync_devices,

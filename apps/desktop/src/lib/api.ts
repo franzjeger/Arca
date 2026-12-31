@@ -64,6 +64,7 @@ export interface SyncStatus {
   pending: boolean;
   syncing: boolean;
   connected: boolean;
+  provider?: "google_drive" | "webdav" | null;
   account: string | null;
   lastSyncUnix: number | null;
   lastError: string | null;
@@ -494,6 +495,8 @@ export const api = {
   denyPasswordChange: (masterPassword: string) =>
     invoke<Rekeyed>("deny_password_change", { masterPassword }),
   syncConnect: () => invoke<string>("sync_connect"),
+  syncConnectWebdav: (url: string, username: string, password: string) =>
+    invoke<string>("sync_connect_webdav", { url, username, password }),
   syncDisconnect: () => invoke<void>("sync_disconnect"),
   syncStatus: () => invoke<SyncStatus>("sync_status"),
   syncDevices: () => invoke<SyncDevice[]>("sync_devices"),
