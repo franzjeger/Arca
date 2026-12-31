@@ -163,13 +163,62 @@ const passkeyFixture = `<!doctype html><html><head><title>Passkey sign in</title
  }).catch(error => { query('#passkey-result').textContent = error.name; });
 </script></body></html>`;
 
+const modalFixture = `<!doctype html><html><head><meta charset="utf-8"><title>Modal autofill</title>
+<script>${fixture.match(/<script>([\s\S]*?)<\/script>/)[1]}</script>
+<style>
+  body { margin: 0; font: 16px sans-serif; }
+  input { display: block; width: 260px; height: 34px; margin: 8px; box-sizing: border-box; }
+  dialog { padding: 16px; border: 1px solid #ccc; border-radius: 10px; }
+  #aria-modal { position: fixed; left: 40px; top: 40px; width: 320px; padding: 16px; background: #fff; border: 1px solid #999; overflow: hidden; transform: translate(10px, 10px); display: none; }
+</style></head><body>
+<form id="bg-form">
+  <input id="bg-new" type="password" autocomplete="new-password">
+  <input id="bg-confirm" type="password" autocomplete="new-password">
+</form>
+<dialog id="native-modal">
+  <h3>Enable Encrypted Auto-Backup Vault</h3>
+  <label for="modal-passphrase">Backup Encryption Passphrase (AES-256 + HMAC)</label>
+  <input id="modal-passphrase" type="password" placeholder="Minimum 10 characters (store in password manager)">
+</dialog>
+<div id="aria-modal" role="dialog" aria-modal="true">
+  <button id="aria-close" type="button">Close</button>
+  <input id="aria-user" autocomplete="username">
+  <input id="aria-pw" type="password" autocomplete="new-password">
+</div>
+<script>
+  window.ariaClosed = false;
+  // Simulate a React/Radix modal focus-trap + outside-click dismissal.
+  document.addEventListener("focusin", (event) => {
+    const modal = document.getElementById("aria-modal");
+    if (modal.style.display === "block" && !modal.contains(event.target)) {
+      document.getElementById("aria-close").focus();
+    }
+  });
+  document.addEventListener("mousedown", (event) => {
+    const modal = document.getElementById("aria-modal");
+    if (modal.style.display === "block" && !modal.contains(event.target)) {
+      modal.style.display = "none";
+      window.ariaClosed = true;
+    }
+  });
+  document.getElementById("native-modal").showModal();
+</script></body></html>`;
+
 const server = http.createServer((request, response) => {
   response.writeHead(200, {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
     ...(request.url.startsWith('/steps') ? { 'content-security-policy': "style-src 'nonce-arca-fixture'" } : {}),
   });
-  response.end(request.url.startsWith("/passkey") || request.url.startsWith("/locked-passkey") ? passkeyFixture : request.url.startsWith("/steps") || request.url.startsWith("/slow") ? stepFixture : fixture);
+  response.end(
+    request.url.startsWith("/modal")
+      ? modalFixture
+      : request.url.startsWith("/passkey") || request.url.startsWith("/locked-passkey")
+        ? passkeyFixture
+        : request.url.startsWith("/steps") || request.url.startsWith("/slow")
+          ? stepFixture
+          : fixture,
+  );
 });
 await new Promise((resolve, reject) => {
   server.once("error", reject);
@@ -754,6 +803,71 @@ try {
   await sleep(4500);
   await waitFor("query('#passkey-result').textContent === 'Signed in with passkey'", "one unlock signs in with the only passkey");
   assert.equal(await evaluate("!!query('.sybr-panel .sybr-kind-passkey')"), false, 'no list was shown to pick from');
+
+  // Native <dialog>.showModal() makes everything outside the <dialog> inert —
+  // even a top-layer popover on documentElement — and a form-less passphrase
+  // field inside a modal must generate into itself rather than a background
+  // form behind the backdrop.
+  await navigate("modal");
+  await evaluate('query("#modal-passphrase").focus()');
+  await waitFor(
+    'query(".sybr-panel .sybr-row")?.textContent.includes("Use a strong password")',
+    "generator inside native <dialog>.showModal()",
+  );
+  await trustedClick();
+  await waitFor(
+    'query("#modal-passphrase").value === "Generated-Strong-123!"',
+    "generated password filled inside native modal dialog",
+  );
+  assert.deepEqual(
+    await evaluate(`[query("#bg-new").value, query("#bg-confirm").value]`),
+    ["", ""],
+    "background form behind modal must remain untouched",
+  );
+  // A show-password toggle flips type to text; generating again must still work.
+  await evaluate('query("#modal-passphrase").type = "text"; query("#modal-passphrase").value = ""; query("#modal-passphrase").blur(); query("#modal-passphrase").focus()');
+  await waitFor(
+    'query(".sybr-panel .sybr-row")?.textContent.includes("Use a strong password")',
+    "generator on show-password toggled field",
+  );
+  await trustedClick();
+  await waitFor(
+    'query("#modal-passphrase").value === "Generated-Strong-123!"',
+    "generated password filled into show-password toggled field",
+  );
+
+  // Focus-trapped ARIA modal with outside-click dismissal, overflow:hidden and transform.
+  await evaluate('query("#native-modal").close(); query("#aria-modal").style.display = "block"; query("#aria-pw").focus()');
+  await waitFor(
+    'query(".sybr-panel .sybr-row")?.textContent.includes("Use a strong password")',
+    "generator inside focus-trapped ARIA modal",
+  );
+  await trustedClick();
+  await waitFor(
+    'query("#aria-pw").value === "Generated-Strong-123!"',
+    "generated password inside focus-trapped ARIA modal",
+  );
+  assert.equal(await evaluate("window.ariaClosed"), false, "clicking Arca picker must not trigger modal outside-click dismissal");
+  // Saved login row in the same focus-trapped ARIA modal also fills cleanly.
+  await evaluate('query("#aria-pw").blur(); query("#aria-pw").focus()');
+  await waitFor(
+    '[...(query(".sybr-panel")?.shadowRoot?.querySelectorAll(".sybr-row") ?? [])].some(r => r.textContent.includes("Fixture"))',
+    "saved login row inside focus-trapped ARIA modal",
+  );
+  const ariaLogin = await evaluate(`(() => {
+    const row = [...query(".sybr-panel").shadowRoot.querySelectorAll(".sybr-row")]
+      .find(r => r.textContent.includes("Fixture"));
+    const rect = row.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  })()`);
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await send("Input.dispatchMouseEvent", { type, x: ariaLogin.x, y: ariaLogin.y, button: "left", clickCount: 1 }, sessionId);
+  }
+  await waitFor(
+    'query("#aria-pw").value === "stored-secret" && query("#aria-user").value === "alice@example.test"',
+    "saved login fill inside focus-trapped ARIA modal",
+  );
+  assert.equal(await evaluate("window.ariaClosed"), false, "saved login fill must keep ARIA modal open");
 } catch (error) {
   // Held, not rethrown yet: teardown runs next, and a failure THERE must not
   // replace this one. It did once — a cleanup ENOTEMPTY on CI was all that

@@ -259,4 +259,21 @@ check(
   "a passkey pick must be recorded only for a row the browser reported visible",
 );
 
+// Native <dialog>.showModal() makes overlays on documentElement inert, and
+// modal focus-traps/outside-click handlers break picker rows if mousedown
+// steals focus or bubbles out.
+check(
+  /function overlayContainerFor\(anchor\)[\s\S]{0,400}dialog:modal/.test(source) &&
+    /mountOverlay\(panelHost, anchor\)/.test(source),
+  "picker overlays must mount inside an active modal dialog so clicks are not inert",
+);
+check(
+  /panel\.addEventListener\("mousedown"[\s\S]{0,160}e\.preventDefault\(\)/.test(source),
+  "picker mousedown must keep focus on the input so modal focus-traps do not close it before click",
+);
+check(
+  /function fieldScope\(el\)[\s\S]{0,400}\[role="dialog"\], \[aria-modal="true"\]/.test(source),
+  "field scoping must isolate modal inputs from background forms",
+);
+
 console.log(`content script: ${checks} checks passed`);

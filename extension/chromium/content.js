@@ -74,10 +74,29 @@
     );
   }
 
+  /** Logical form or modal container for `el`, preventing fields inside a
+      modal or standalone widget from pairing with inputs behind it. */
+  function fieldScope(el) {
+    if (el.form) return el.form;
+    const dialog = el.closest?.('dialog, [role="dialog"], [aria-modal="true"]');
+    if (dialog) return dialog;
+    // Catch CSS-only modals (e.g. `fixed inset-0` overlays) that omit dialog
+    // semantics and <form> tags.
+    for (
+      let cur = el.parentElement;
+      cur && cur !== document.body && cur !== document.documentElement;
+      cur = cur.parentElement
+    ) {
+      if (getComputedStyle(cur).position === "fixed") return cur;
+    }
+    return el.getRootNode?.() ?? document;
+  }
+
   function findUsernameField(pw) {
     // A shadow-DOM input's form is inside the same root; fall back to that
     // root (not document) so the search stays in the user's actual dialog.
-    const scope = pw.form ?? pw.getRootNode?.() ?? document;
+    const scope = fieldScope(pw);
+    const ownerForm = pw.form ?? null;
     // Tiers, strongest signal first, each resolved on its own. They used to be
     // one union ranked purely by document order, which made the list a no-op:
     // on "Email / Company code / Password" the bare text box nearest the
@@ -91,7 +110,10 @@
     ];
     for (const selector of tiers) {
       const candidates = queryAllDeep(scope, selector).filter(
-        (el) => isShown(el) && canHoldUsername(el, pw),
+        (el) =>
+          isShown(el) &&
+          canHoldUsername(el, pw) &&
+          (el.form ?? null) === ownerForm,
       );
       if (!candidates.length) continue;
       const before = candidates.filter(
@@ -134,7 +156,7 @@
     );
   }
 
-  /** Set a value in a way React/Vue/Angular controlled inputs will notice. */
+  /** Set a value in a way React/Vue/Angular/Web-Component controlled inputs will notice. */
   function setNativeValue(el, value) {
     const proto =
       el.tagName === "TEXTAREA"
@@ -143,7 +165,16 @@
     const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
     if (setter) setter.call(el, value);
     else el.value = value;
-    el.dispatchEvent(new Event("input", { bubbles: true }));
+    const inputEvent =
+      typeof InputEvent === "function"
+        ? new InputEvent("input", {
+            bubbles: true,
+            composed: true,
+            inputType: "insertText",
+            data: value,
+          })
+        : new Event("input", { bubbles: true, composed: true });
+    el.dispatchEvent(inputEvent);
     el.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
@@ -255,9 +286,21 @@
     const viewport = visualViewportRect();
     let left = viewport.left, top = viewport.top;
     let right = left + viewport.width, bottom = top + viewport.height;
+    let fixed = getComputedStyle(field).position === "fixed";
     for (let parent = field.parentElement || field.getRootNode().host; parent;
       parent = parent.parentElement || parent.getRootNode().host) {
+      if (parent === document.documentElement) break;
       const style = getComputedStyle(parent);
+      if (fixed) {
+        const establishesCB =
+          style.transform !== "none" ||
+          style.filter !== "none" ||
+          style.perspective !== "none" ||
+          (style.backdropFilter && style.backdropFilter !== "none") ||
+          /paint|layout|strict|content/.test(style.contain || "");
+        if (!establishesCB) continue;
+        fixed = false;
+      }
       const bounds = parent.getBoundingClientRect();
       if (/auto|scroll|hidden|clip/.test(style.overflowX)) {
         left = Math.max(left, bounds.left); right = Math.min(right, bounds.right);
@@ -265,6 +308,8 @@
       if (/auto|scroll|hidden|clip/.test(style.overflowY)) {
         top = Math.max(top, bounds.top); bottom = Math.min(bottom, bounds.bottom);
       }
+      if (parent.matches?.("dialog:modal")) break;
+      if (style.position === "fixed") fixed = true;
     }
     const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
     return rect.width > 0 && rect.height > 0 && x >= left && x < right && y >= top && y < bottom;
@@ -325,9 +370,20 @@
     header.append(title, dismiss);
     panel.appendChild(header);
     panelAnchor = anchor;
+    // Keep focus on the anchor input when clicking picker actions so modal
+    // focus-traps and input onBlur handlers do not tear down the picker before
+    // the button's click event fires. Still let users drag-select a revealed
+    // generated password. Stop bubble-phase pointer/click events so modal
+    // outside-click handlers on document/body do not close the modal.
+    panel.addEventListener("mousedown", (e) => {
+      if (!e.target?.closest?.(".sybr-generated-value")) e.preventDefault();
+      e.stopPropagation();
+    });
+    panel.addEventListener("pointerdown", (e) => e.stopPropagation());
+    panel.addEventListener("click", (e) => e.stopPropagation());
     panel.appendChild(content);
     root.appendChild(panel);
-    mountOverlay(panelHost);
+    mountOverlay(panelHost, anchor);
     positionPanel();
     watchSight(panel);
     // Fonts, wrapping and async row content can change the height after the
@@ -365,12 +421,44 @@
     return { host, root };
   }
 
-  function mountOverlay(host) {
+  function overlayContainerFor(anchor) {
+    if (!anchor || !anchor.isConnected) return document.documentElement;
+    const canPopover = typeof document.documentElement.showPopover === "function";
+    let roleDialog = null;
+    for (
+      let cur = anchor;
+      cur && cur !== document.documentElement;
+      cur = cur.parentElement || cur.getRootNode?.()?.host
+    ) {
+      if (cur.matches?.("dialog:modal")) return cur;
+      if (
+        canPopover &&
+        !roleDialog &&
+        cur.matches?.('[role="dialog"], [aria-modal="true"]')
+      ) {
+        roleDialog = cur;
+      }
+    }
+    return roleDialog || document.documentElement;
+  }
+
+  function mountOverlay(host, anchor = null) {
     // The top layer escapes transformed/clipped page ancestors and native
-    // modal dialogs. Older browsers fall back to an untransformed root child.
+    // modal dialogs. Inside a native <dialog>.showModal(), however, anything
+    // outside the <dialog> is inert — even a top-layer popover on
+    // documentElement — and ARIA modals frequently treat clicks outside the
+    // dialog element as outside-clicks that dismiss the modal. Mounting inside
+    // the active dialog keeps the popover both clickable and top-layer.
+    const container = overlayContainerFor(anchor);
     if (typeof host.showPopover === "function") host.popover = "manual";
-    document.documentElement.appendChild(host);
-    if (host.popover) host.showPopover();
+    if (host.parentElement !== container) container.appendChild(host);
+    if (host.popover) {
+      try {
+        if (!host.matches(":popover-open")) host.showPopover();
+      } catch {
+        host.showPopover();
+      }
+    }
   }
 
   // Capture scrolls from nested containers as well as the window. The visual
@@ -412,8 +500,11 @@
         null
       );
     }
-    const scope = anchor.form ?? anchor.getRootNode?.() ?? document;
-    const local = queryAllDeep(scope, 'input[type="password"]').filter(isShown);
+    const scope = fieldScope(anchor);
+    const ownerForm = anchor.form ?? null;
+    const local = queryAllDeep(scope, 'input[type="password"]').filter(
+      (f) => isShown(f) && (f.form ?? null) === ownerForm,
+    );
     const preferred = (fields) =>
       fields.find((field) =>
         (field.getAttribute("autocomplete") || "")
@@ -421,7 +512,7 @@
           .includes("current-password"),
       ) ?? fields[0];
     // A form or a shadow root IS the widget: everything in it belongs together.
-    if (scope !== document) return local.length ? preferred(local) : null;
+    if (anchor.form || scope instanceof ShadowRoot) return local.length ? preferred(local) : null;
     // The document is not. A page with no <form> at all — an ordinary React
     // sign-in — put every widget's password box into this one list, and the
     // pick was then the first `current-password` anywhere on the page: a
@@ -753,6 +844,7 @@
   function unlockPrompt(anchor, isIdentifier, picked = null) {
     const wrap = document.createElement("div");
     const row = document.createElement("button");
+    row.type = "button";
     row.className = "sybr-row";
     row.innerHTML =
       `<span class="sybr-line"><span class="sybr-title"></span>` +
@@ -855,11 +947,15 @@
     await showMatches(anchor, false, isIdentifier);
   }
 
-  /** Visible password inputs in the same form as `el`, in document order. */
+  /** Visible password inputs in the same form/modal as `el`, in document order. */
   function passwordFieldsIn(el) {
-    const scope = el.form || el.getRootNode?.() || document;
-    return queryAllDeep(scope, 'input[type="password"]').filter(
-      (f) => f === el || isShown(f),
+    const scope = fieldScope(el);
+    const ownerForm = el.form ?? null;
+    return queryAllDeep(scope, 'input[type="password"], input[type="text"]').filter(
+      (f) =>
+        (f === el || f.type === "password" || knownPasswordFields.has(f)) &&
+        (f.form ?? null) === ownerForm &&
+        (f === el || isShown(f)),
     );
   }
 
@@ -868,13 +964,27 @@
    * `autocomplete` is the field telling us directly, and is trusted both ways —
    * "current-password" is an explicit no. The two-field fallback catches the
    * many sign-up forms that set neither, where a password box and a confirm box
-   * appear together. */
+   * appear together, and single-field creation/passphrase prompts catch setup
+   * modals that omit `autocomplete="new-password"`. */
   function isNewPasswordField(el) {
-    if (!el || el.type !== "password") return false;
+    if (!el || (el.type !== "password" && !knownPasswordFields.has(el))) {
+      return false;
+    }
     const ac = (el.getAttribute("autocomplete") || "").toLowerCase();
     if (ac.includes("new-password")) return true;
     if (ac.includes("current-password")) return false;
-    return passwordFieldsIn(el).length >= 2;
+    if (isCurrentPassword(el)) return false;
+    if (isNewPassword(el) || isConfirmedPassword(el)) return true;
+    if (passwordFieldsIn(el).length >= 2) return true;
+    const hints = [
+      passwordHint(el),
+      ...Array.from(el.labels || [], (l) => l.textContent || ""),
+    ]
+      .join(" ")
+      .toLowerCase();
+    return /(?:passphrase|min(?:imum)?\s*\d+\s*char|create\s+(?:a\s+)?pass|choose\s+(?:a\s+)?pass|set\s+(?:a\s+)?pass|store\s+in\s+password\s+manager)/.test(
+      hints,
+    );
   }
 
   /** Resolve a confirm-password click back to the primary new-password box. */
@@ -890,7 +1000,7 @@
     // then filled all three and the change failed on "current password
     // incorrect". Walk away from the anchor only when its position says it is
     // not the primary: the trailing confirm box, or the leading current box.
-    const candidates = fields.filter((f) => !ac(f).includes("current-password"));
+    const candidates = fields.filter((f) => !ac(f).includes("current-password") && !isCurrentPassword(f));
     const i = candidates.indexOf(el);
     if (i < 0) return candidates[0] ?? el;
     if (i === candidates.length - 1 && candidates.length >= 2) {
@@ -912,7 +1022,7 @@
     if (i < 0) return [];
     return all.slice(i + 1).filter((f) => {
       const ac = (f.getAttribute("autocomplete") || "").toLowerCase();
-      return !ac.includes("current-password");
+      return !ac.includes("current-password") && !isCurrentPassword(f);
     });
   }
 
@@ -923,6 +1033,7 @@
   /** A row offering a freshly generated password. */
   function buildGenerateRow(anchor) {
     const row = document.createElement("button");
+    row.type = "button";
     row.className = "sybr-row";
     row.innerHTML =
       `<span class="sybr-line"><span class="sybr-title"></span>` +
@@ -932,7 +1043,14 @@
     const kindEl = row.querySelector(".sybr-kind");
     kindEl.textContent = "Generate";
     kindEl.classList.add("sybr-kind-password");
-    row.addEventListener("click", () => generateInto(anchor));
+    row.addEventListener("click", (e) => {
+      if (!e.isTrusted || row.disabled) return;
+      e.stopPropagation();
+      row.disabled = true;
+      void generateInto(anchor).finally(() => {
+        row.disabled = false;
+      });
+    });
     return row;
   }
 
@@ -975,7 +1093,13 @@
 
   /** Ask Arca for a password and put it in the form. */
   async function generateInto(anchor) {
-    const target = generationTargetFor(anchor);
+    const resolved = generationTargetFor(anchor);
+    const target =
+      resolved ||
+      (anchor?.isConnected &&
+      (anchor.type === "password" || knownPasswordFields.has(anchor))
+        ? anchor
+        : null);
     if (!target) return;
     let res;
     try {
@@ -985,24 +1109,42 @@
         symbols: true,
       });
     } catch (e) {
-      openPanel(anchor, note(`Could not generate: ${String(e)}`));
+      const msg = String(e);
+      openPanel(
+        anchor,
+        note(
+          /context invalidated/i.test(msg)
+            ? "Arca was updated. Reload this page to reconnect."
+            : `Could not generate: ${msg}`,
+        ),
+      );
       return;
     }
     const out = res && res.ok ? res.response : null;
     if (!out || out.type !== "generated_password" || !out.password) {
+      const errMsg = (out && out.message) || (res && res.error) || "";
       openPanel(
         anchor,
-        note((out && out.message) || "Arca could not generate a password."),
+        note(
+          /context invalidated/i.test(errMsg)
+            ? "Arca was updated. Reload this page to reconnect."
+            : errMsg || "Arca could not generate a password.",
+        ),
       );
       return;
     }
-    setNativeValue(target, out.password);
+    const confirms = confirmationFieldsFor(target);
+    // Never silently fill some other field on the page while leaving the
+    // field the user actually clicked empty.
+    const fillTarget =
+      target !== anchor && !confirms.includes(anchor) ? anchor : target;
+    setNativeValue(fillTarget, out.password);
     // The confirmation box too. A generated password the user has to retype by
     // hand is one they will delete and replace with something memorable, which
     // is the whole problem this is here to solve.
-    confirmationFieldsFor(target).forEach((f) =>
-      setNativeValue(f, out.password),
-    );
+    if (fillTarget === target) {
+      confirms.forEach((f) => setNativeValue(f, out.password));
+    }
     // Remember what we filled so submit can offer to save it. captureCandidate
     // reads the DOM back with sign-in-shaped rules that reject exactly this kind
     // of form (two password boxes; often no username field — a token-based
@@ -1012,7 +1154,7 @@
     generatedFill = {
       url: location.href,
       password: out.password,
-      usernameEl: findUsernameField(target),
+      usernameEl: findUsernameField(fillTarget),
     };
     // Show the value and say where it went — a random string appearing in a
     // masked box is alarming if you can't read it and don't know it's kept.
@@ -1311,6 +1453,21 @@
         return;
       }
       host.style.setProperty("display", "block", "important");
+      // Keep the badge mounted inside an open modal <dialog> / ARIA dialog so
+      // it never becomes inert when a modal opens after initial scan().
+      const wantContainer = overlayContainerFor(field);
+      const popoverClosed =
+        host.popover &&
+        (() => {
+          try {
+            return !host.matches(":popover-open");
+          } catch {
+            return false;
+          }
+        })();
+      if (host.parentElement !== wantContainer || popoverClosed) {
+        mountOverlay(host, field);
+      }
       // Viewport coords (position: fixed) — no scroll offsets. Vertically
       // centered on the field, tucked just inside its right edge.
       const top = Math.min(
@@ -1332,7 +1489,7 @@
       showMatches(field, false, isIdentifier); // manual: always give feedback
     });
 
-    mountOverlay(host);
+    mountOverlay(host, field);
     placements.set(field, { host, place });
     place();
 
@@ -1425,9 +1582,9 @@
   scan();
   // Watch for dynamically rendered login forms (SPAs).
   new MutationObserver((records) => {
-    if (records.some((record) => !record.target.closest?.('.sybr-panel,.sybr-badge-host') &&
+    if (records.some((record) => !record.target.closest?.('.sybr-panel,.sybr-badge-host,.sybr-savebar') &&
         (record.type === "attributes" || [...record.addedNodes, ...record.removedNodes].some(
-          (node) => !node.classList?.contains("sybr-panel") && !node.classList?.contains("sybr-badge-host"))))) scan();
+          (node) => !node.classList?.contains("sybr-panel") && !node.classList?.contains("sybr-badge-host") && !node.classList?.contains("sybr-savebar"))))) scan();
   }).observe(document.documentElement, {
     childList: true,
     subtree: true,
@@ -1468,16 +1625,23 @@
       .toLowerCase();
   }
 
-  const isCurrentPassword = (el) =>
-    passwordHint(el).includes("current-password") ||
-    /(?:current|old)[-_ ]*pass(?:word)?/.test(passwordHint(el));
-  const isConfirmedPassword = (el) =>
-    /(?:confirm|repeat|retype|verify)[-_ ]*pass(?:word)?/.test(
+  function isCurrentPassword(el) {
+    return (
+      passwordHint(el).includes("current-password") ||
+      /(?:current|old)[-_ ]*pass(?:word)?/.test(passwordHint(el))
+    );
+  }
+  function isConfirmedPassword(el) {
+    return /(?:confirm|repeat|retype|verify)[-_ ]*pass(?:word)?/.test(
       passwordHint(el),
     );
-  const isNewPassword = (el) =>
-    passwordHint(el).includes("new-password") ||
-    /(?:new|change)[-_ ]*pass(?:word)?/.test(passwordHint(el));
+  }
+  function isNewPassword(el) {
+    return (
+      passwordHint(el).includes("new-password") ||
+      /(?:new|change)[-_ ]*pass(?:word)?/.test(passwordHint(el))
+    );
+  }
 
   /** Pick the new value out of a multi-password form without ever mistaking
       the current password for the replacement. Strong field hints win. For
@@ -1680,6 +1844,7 @@
           ...candidate,
         });
         if (result && result.ok && result.response?.type === "saved") {
+          cache = null;
           done();
           return;
         }
@@ -1897,8 +2062,14 @@
       if (!button) return;
       // Arca's own picker rows, generated-password panel and save bar are
       // buttons too; a click there is not the page being submitted.
-      if (button.closest(".sybr-panel, .sybr-savebar")) return;
-      const scope = button.closest("form") ?? document;
+      if (
+        button.closest(".sybr-panel, .sybr-savebar") ||
+        button.getRootNode?.()?.host?.matches?.(".sybr-panel, .sybr-savebar, .sybr-badge-host")
+      ) return;
+      const scope =
+        button.closest("form") ??
+        button.closest('dialog, [role="dialog"], [aria-modal="true"]') ??
+        document;
       stashAndMaybeOffer(captureCandidate(scope) ?? generatedCandidate());
     },
     true,
