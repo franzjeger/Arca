@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use vault_sync::drive::{arca_credentials, sync_configured, DriveStore, RefreshTokenStore};
 use vault_sync::oauth::{OAuthClient, Pkce};
-use vault_sync::webdav::{normalize_base_url, WebDavConfig, WebDavCredentialStore, WebDavStore};
+use vault_sync::webdav::{WebDavConfig, WebDavCredentialStore, WebDavStore, WebDavUrl};
 use vault_sync::{
     CycleError, LocalError, LocalVault, Push, RemoteFile, RemoteStore, SyncEngine, SyncObserver,
     SyncStatus, ThisDevice,
@@ -86,8 +86,9 @@ impl WebDavCredentialStore for KeychainWebDav {
         };
         let parsed: StoredWebDav = serde_json::from_str(&raw)
             .map_err(|_| "stored WebDAV configuration is corrupted".to_string())?;
+        let url = WebDavUrl::parse(&parsed.url)?;
         Ok(Some(WebDavConfig {
-            url: parsed.url,
+            url,
             username: parsed.username,
             password: parsed.password,
         }))
@@ -537,9 +538,9 @@ pub fn connect_webdav(
     username: String,
     password: String,
 ) -> Result<String, String> {
-    let normalized = normalize_base_url(&url)?;
+    let validated = WebDavUrl::parse(&url)?;
     let cfg = WebDavConfig {
-        url: normalized.clone(),
+        url: validated.clone(),
         username: username.trim().to_string(),
         password,
     };
@@ -547,7 +548,7 @@ pub fn connect_webdav(
 
     let serialized = Zeroizing::new(
         serde_json::to_string(&StoredWebDav {
-            url: normalized,
+            url: validated.as_str().to_string(),
             username: cfg.username.clone(),
             password: cfg.password.clone(),
         })

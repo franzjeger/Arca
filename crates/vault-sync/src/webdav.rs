@@ -22,11 +22,71 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::{CycleError, RemoteFile, RemoteStore};
 
+/// A validated, normalized WebDAV collection URL (always trailing `/`, HTTPS
+/// for remote hosts, `http://` only for loopback, no query or fragment).
+///
+/// Encoding these invariants in a newtype makes invalid or insecure WebDAV
+/// endpoints unrepresentable once constructed.
+#[derive(Clone, Debug, PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
+pub struct WebDavUrl(String);
+
+impl WebDavUrl {
+    /// Validate and normalize a WebDAV base collection URL.
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Err("Enter a WebDAV server URL.".into());
+        }
+        let parsed =
+            reqwest::Url::parse(trimmed).map_err(|_| "Enter a valid WebDAV URL (https://…).")?;
+        let scheme = parsed.scheme();
+        let host = parsed
+            .host_str()
+            .ok_or_else(|| "The WebDAV URL is missing a host name.".to_string())?;
+        let is_loopback =
+            host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "[::1]";
+        if scheme != "https" && !(scheme == "http" && is_loopback) {
+            return Err(
+                "WebDAV sync requires https:// (http:// is allowed only for localhost).".into(),
+            );
+        }
+        if parsed.query().is_some() || parsed.fragment().is_some() {
+            return Err(
+                "The WebDAV folder URL must not include a query string or fragment.".into(),
+            );
+        }
+        let mut normalized = parsed.to_string();
+        if !normalized.ends_with('/') {
+            normalized.push('/');
+        }
+        Ok(Self(normalized))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn host(&self) -> String {
+        reqwest::Url::parse(&self.0)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+            .unwrap_or_else(|| self.0.clone())
+    }
+
+    /// Build the URL for a single vault file after validating against path traversal.
+    fn item_url(&self, id: &str) -> Result<String, CycleError> {
+        if !valid_remote_id(id) {
+            return Err(CycleError::Other("invalid remote vault filename".into()));
+        }
+        Ok(format!("{}{id}", self.0))
+    }
+}
+
 /// Credentials for a WebDAV folder holding Arca's encrypted vault copies.
 #[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct WebDavConfig {
-    /// Base WebDAV collection URL (e.g. `https://cloud.example.com/remote.php/dav/files/alice/Arca`).
-    pub url: String,
+    /// Validated base WebDAV collection URL.
+    pub url: WebDavUrl,
     pub username: String,
     pub password: String,
 }
@@ -51,44 +111,13 @@ pub trait WebDavCredentialStore: Send + Sync {
 }
 
 /// Normalize and validate a WebDAV base folder URL.
-///
-/// Requires `https://` for remote hosts; permits `http://` only for loopback
-/// (`localhost`, `127.0.0.1`, `[::1]`) so credentials cannot travel over
-/// unencrypted networks by accident.
 pub fn normalize_base_url(raw: &str) -> Result<String, String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Err("Enter a WebDAV server URL.".into());
-    }
-    let parsed =
-        reqwest::Url::parse(trimmed).map_err(|_| "Enter a valid WebDAV URL (https://…).")?;
-    let scheme = parsed.scheme();
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| "The WebDAV URL is missing a host name.".to_string())?;
-    let is_loopback =
-        host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "[::1]";
-    if scheme != "https" && !(scheme == "http" && is_loopback) {
-        return Err(
-            "WebDAV sync requires https:// (http:// is allowed only for localhost).".into(),
-        );
-    }
-    if parsed.query().is_some() || parsed.fragment().is_some() {
-        return Err("The WebDAV folder URL must not include a query string or fragment.".into());
-    }
-    let mut normalized = parsed.to_string();
-    if !normalized.ends_with('/') {
-        normalized.push('/');
-    }
-    Ok(normalized)
+    WebDavUrl::parse(raw).map(|url| url.as_str().to_string())
 }
 
 /// Display label for a WebDAV URL (host + optional username, never password).
 pub fn account_label(config: &WebDavConfig) -> String {
-    let host = reqwest::Url::parse(&config.url)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
-        .unwrap_or_else(|| config.url.clone());
+    let host = config.url.host();
     if config.username.trim().is_empty() {
         host
     } else {
@@ -242,39 +271,27 @@ impl WebDavStore {
         }
     }
 
-    fn load_config(&self) -> Result<(String, WebDavConfig), CycleError> {
-        let cfg = self
-            .creds
+    fn load_config(&self) -> Result<WebDavConfig, CycleError> {
+        self.creds
             .read()
             .map_err(CycleError::Other)?
-            .ok_or_else(|| CycleError::Other("WebDAV sync is not configured".into()))?;
-        let base = normalize_base_url(&cfg.url).map_err(CycleError::Other)?;
-        Ok((base, cfg))
-    }
-
-    fn item_url(base: &str, id: &str) -> Result<String, CycleError> {
-        if !valid_remote_id(id) {
-            return Err(CycleError::Other("invalid remote vault filename".into()));
-        }
-        Ok(format!("{base}{id}"))
+            .ok_or_else(|| CycleError::Other("WebDAV sync is not configured".into()))
     }
 
     /// Verify that a candidate WebDAV folder URL and credentials work before
     /// persisting them.
     pub fn test_connection(config: &WebDavConfig) -> Result<String, String> {
-        let base = normalize_base_url(&config.url)?;
         let http = crate::http::client();
         let method = Method::from_bytes(b"PROPFIND").map_err(|e| e.to_string())?;
-        let mut req = http
-            .request(method, &base)
-            .header("Depth", "0")
-            .header("Content-Type", "application/xml; charset=utf-8")
-            .body(
-                r#"<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>"#,
-            );
-        if !config.username.is_empty() || !config.password.is_empty() {
-            req = req.basic_auth(&config.username, Some(&config.password));
-        }
+        let req = apply_auth(
+            http.request(method, config.url.as_str())
+                .header("Depth", "0")
+                .header("Content-Type", "application/xml; charset=utf-8")
+                .body(
+                    r#"<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>"#,
+                ),
+            config,
+        );
         let resp = req
             .send()
             .map_err(|e| format!("Could not reach WebDAV server: {e}"))?;
@@ -291,11 +308,7 @@ impl WebDavStore {
         if status.as_u16() != 207 && !status.is_success() {
             return Err(format!("WebDAV server returned HTTP {status}."));
         }
-        Ok(account_label(&WebDavConfig {
-            url: base,
-            username: config.username.clone(),
-            password: String::new(),
-        }))
+        Ok(account_label(config))
     }
 }
 
@@ -316,12 +329,12 @@ impl RemoteStore for WebDavStore {
     }
 
     fn list(&self) -> Result<Vec<RemoteFile>, CycleError> {
-        let (base, cfg) = self.load_config()?;
+        let cfg = self.load_config()?;
         let method = Method::from_bytes(b"PROPFIND")
             .map_err(|e| CycleError::Other(format!("invalid method: {e}")))?;
         let resp = apply_auth(
             self.http
-                .request(method, &base)
+                .request(method, cfg.url.as_str())
                 .header("Depth", "1")
                 .header("Content-Type", "application/xml; charset=utf-8")
                 .body(
@@ -348,8 +361,8 @@ impl RemoteStore for WebDavStore {
     }
 
     fn download(&self, id: &str) -> Result<Vec<u8>, CycleError> {
-        let (base, cfg) = self.load_config()?;
-        let url = Self::item_url(&base, id)?;
+        let cfg = self.load_config()?;
+        let url = cfg.url.item_url(id)?;
         let resp = apply_auth(self.http.get(&url), &cfg)
             .send()
             .map_err(|e| CycleError::Other(format!("WebDAV download failed: {e}")))?;
@@ -378,8 +391,8 @@ impl RemoteStore for WebDavStore {
     }
 
     fn checksum(&self, id: &str) -> Result<String, CycleError> {
-        let (base, cfg) = self.load_config()?;
-        let url = Self::item_url(&base, id)?;
+        let cfg = self.load_config()?;
+        let url = cfg.url.item_url(id)?;
         let resp = apply_auth(self.http.head(&url), &cfg)
             .send()
             .map_err(|e| CycleError::Other(format!("WebDAV preflight failed: {e}")))?;
@@ -390,8 +403,8 @@ impl RemoteStore for WebDavStore {
     }
 
     fn delete(&self, id: &str) -> Result<(), CycleError> {
-        let (base, cfg) = self.load_config()?;
-        let url = Self::item_url(&base, id)?;
+        let cfg = self.load_config()?;
+        let url = cfg.url.item_url(id)?;
         let resp = apply_auth(self.http.delete(&url), &cfg)
             .send()
             .map_err(|e| CycleError::Other(format!("WebDAV delete failed: {e}")))?;
@@ -403,13 +416,13 @@ impl RemoteStore for WebDavStore {
     }
 
     fn upload(&self, existing: Option<&str>, bytes: &[u8]) -> Result<RemoteFile, CycleError> {
-        let (base, cfg) = self.load_config()?;
+        let cfg = self.load_config()?;
         let id = match existing {
             Some(id) if valid_remote_id(id) => id.to_string(),
             Some(_) => return Err(CycleError::Other("invalid remote vault filename".into())),
             None => new_remote_id(bytes)?,
         };
-        let url = Self::item_url(&base, &id)?;
+        let url = cfg.url.item_url(&id)?;
         let mut req = apply_auth(
             self.http
                 .put(&url)
@@ -621,14 +634,14 @@ mod tests {
         // Basic base64("frank:secret") == "ZnJhbms6c2VjcmV0"
         let (url, _files) = start_mock_webdav("Basic ZnJhbms6c2VjcmV0");
         let bad = WebDavConfig {
-            url: url.clone(),
+            url: WebDavUrl::parse(&url).unwrap(),
             username: "frank".into(),
             password: "wrong".into(),
         };
         assert!(WebDavStore::test_connection(&bad).is_err());
 
         let good = WebDavConfig {
-            url: url.clone(),
+            url: WebDavUrl::parse(&url).unwrap(),
             username: "frank".into(),
             password: "secret".into(),
         };

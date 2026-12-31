@@ -175,11 +175,15 @@ mod linux {
 
     /// Cancel an active Linux fingerprint prompt immediately.
     pub fn cancel() {
-        if let Ok(slot) = ACTIVE_CANCEL.lock() {
-            if let Some(flag) = slot.as_ref() {
-                flag.store(true, Ordering::SeqCst);
-            }
-        }
+        let Ok(slot) = ACTIVE_CANCEL.lock() else {
+            return;
+        };
+        let Some(flag) = slot.as_ref() else {
+            return;
+        };
+        // Relaxed: standalone one-way cancellation bit polled by `wait_for_match`
+        // with no associated shared-memory publication requiring acquire/release.
+        flag.store(true, Ordering::Relaxed);
     }
 
     fn default_device_path(conn: &Connection) -> Option<OwnedObjectPath> {
@@ -257,12 +261,12 @@ mod linux {
             if self.id == 0 {
                 return;
             }
-            if let Some(conn) = &self.conn {
-                if let Ok(proxy) = Proxy::new(conn, NOTIFY_DEST, NOTIFY_PATH, NOTIFY_IFACE) {
-                    let _: Result<(), _> = proxy.call("CloseNotification", &(self.id,));
-                }
-            }
-            self.id = 0;
+            let id = std::mem::take(&mut self.id);
+            let Some(conn) = &self.conn else { return };
+            let Ok(proxy) = Proxy::new(conn, NOTIFY_DEST, NOTIFY_PATH, NOTIFY_IFACE) else {
+                return;
+            };
+            let _: Result<(), _> = proxy.call("CloseNotification", &(id,));
         }
     }
 
@@ -399,7 +403,9 @@ mod linux {
     ) -> Result<(), String> {
         let deadline = Instant::now() + VERIFY_TIMEOUT;
         loop {
-            if cancelled.load(Ordering::SeqCst) {
+            // Relaxed: pairs with `cancel()`; only this atomic boolean's value
+            // is observed, with no dependent state to synchronize.
+            if cancelled.load(Ordering::Relaxed) {
                 return Err("Fingerprint verification cancelled.".to_string());
             }
             if Instant::now() >= deadline {
