@@ -371,17 +371,27 @@ pub(super) fn unlock_for_request(
         // elsewhere, or another prompt already up: the window can say which.
         Err(_) => {}
     }
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    #[cfg(target_os = "windows")]
     if crate::biometric::available() {
-        #[cfg(target_os = "linux")]
-        if let Some(w) = app.get_webview_window("main") {
-            let _ = w.show();
-            let _ = w.unminimize();
-            let _ = w.set_focus();
-        }
         if crate::biometric::authenticate(Some(app), reason).is_ok() && try_device_unlock(state) {
             crate::session::unlocked(app);
             return RequestUnlock::Verified;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    if crate::biometric::available() {
+        // Touch ID on Linux paints a floating system notification over
+        // fullscreen apps without stealing focus from the browser or tripping
+        // `lock_on_blur`. Only surface the main window if quick unlock itself
+        // is disabled/stale after a matching fingerprint.
+        match crate::biometric::authenticate(Some(app), reason) {
+            Ok(()) => {
+                if try_device_unlock(state) {
+                    crate::session::unlocked(app);
+                    return RequestUnlock::Verified;
+                }
+            }
+            Err(_) => return RequestUnlock::Declined,
         }
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
@@ -538,6 +548,13 @@ pub(super) fn unlock_for_browser(ctx: &mut Ctx) -> Response {
         return Response::UnlockRequested;
     }
 
+    // Hold off blur-locking while the browser finishes the unlock + fill flow
+    // (mirrors `unlock_for_request`), so `lock_on_blur` does not immediately
+    // re-lock the vault before the follow-up fill/passkey request arrives.
+    if let Ok(mut st) = state.lock() {
+        st.blur_grace_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+    }
+
     // Unlock RIGHT HERE, without bringing the window forward.
     //
     // Routing this through our lock screen meant the window jumped in
@@ -546,30 +563,25 @@ pub(super) fn unlock_for_browser(ctx: &mut Ctx) -> Response {
     // proves the prompt needs no app in the foreground.
     //
     // macOS: Touch ID is a free-floating system dialog.
+    // Linux: `fprintd` shows a floating desktop notification without stealing
+    // focus from the browser or tripping `lock_on_blur`.
     // Windows: Hello must be PARENTED to a window of ours, but parenting
     // is not focus — the dialog takes focus itself, the app stays put.
     // The prompt runs before the state lock, because it blocks on a
     // human.
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     {
-        // Windows / Linux: make sure the window is visible when we need to
-        // host a parented dialog (Windows) or in-app fingerprint overlay (Linux).
         #[cfg(any(target_os = "windows", target_os = "linux"))]
         let biometric_ready = crate::biometric::available();
         #[cfg(target_os = "macos")]
         let biometric_ready = true;
 
         if biometric_ready {
-            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            #[cfg(target_os = "windows")]
             if let Some(app) = app {
                 if let Some(w) = app.get_webview_window("main") {
                     if !w.is_visible().unwrap_or(false) {
                         let _ = w.show();
-                    }
-                    #[cfg(target_os = "linux")]
-                    {
-                        let _ = w.unminimize();
-                        let _ = w.set_focus();
                     }
                 }
             }
@@ -590,10 +602,15 @@ pub(super) fn unlock_for_browser(ctx: &mut Ctx) -> Response {
                 }
                 Err(_) => false,
             };
-            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            #[cfg(target_os = "windows")]
             let unlocked = crate::biometric::authenticate(app, "unlock your password vault")
                 .is_ok()
                 && try_device_unlock(state);
+            #[cfg(target_os = "linux")]
+            let unlocked = match crate::biometric::authenticate(app, "unlock your password vault") {
+                Ok(()) => try_device_unlock(state),
+                Err(_) => return error("unlock_cancelled"),
+            };
             // Touch ID succeeding is not the vault opening. Quick unlock may
             // never have been enabled, or its device key may no longer unwrap
             // this header (a restored file, a peer's header, an interrupted
