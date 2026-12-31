@@ -37,8 +37,20 @@ vi.mock("./components/LockScreen", () => ({
 vi.mock("./components/AppDialogs", async () => {
   const { EditDialog } = await import("./components/EditDialog");
   return {
-    AppDialogs: ({ editing }: { editing: unknown }) => editing
-      ? <EditDialog itemId={null} onClose={() => {}} onSaved={() => {}} /> : null,
+    AppDialogs: ({
+      editing,
+      setEditing,
+    }: {
+      editing: unknown;
+      setEditing: (e: null) => void;
+    }) =>
+      editing ? (
+        <EditDialog
+          itemId={null}
+          onClose={() => setEditing(null)}
+          onSaved={() => {}}
+        />
+      ) : null,
   };
 });
 
@@ -85,10 +97,11 @@ it("supports Ctrl+N for new login and Ctrl+L to lock", async () => {
   fireEvent.keyDown(window, { key: "l", ctrlKey: true });
   expect(api.lock).not.toHaveBeenCalled();
 
-  // Close the dialog, then Ctrl+L triggers lock.
-  act(() => { events.get("onVaultLocked")!(); });
-  act(() => { events.get("onVaultUnlocked")!(); });
-  await screen.findByText("New login");
-  fireEvent.keyDown(window, { key: "l", ctrlKey: true });
+  // Close the dialog cleanly, then Ctrl+L triggers lock.
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await act(async () => {
+    fireEvent.keyDown(window, { key: "l", ctrlKey: true });
+  });
   expect(api.lock).toHaveBeenCalledTimes(1);
 });
