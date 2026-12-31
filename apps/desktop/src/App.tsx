@@ -549,7 +549,9 @@ export default function App() {
   const categoryLabel =
     CATEGORIES.find((c) => c.id === category)?.label ?? "All";
   const emptyHint =
-    category === "wifi"
+    category === "favorites"
+      ? "No favorites yet — click the star on any item to pin it here."
+      : category === "wifi"
       ? "No Wi-Fi networks yet — click + to add one."
       : category === "sshKeys"
         ? "No SSH keys yet — click + to generate one, or to import yours from ~/.ssh."
@@ -617,6 +619,7 @@ export default function App() {
             ) : undefined
           }
           onAdd={
+            category === "favorites" ||
             category === "passkeys" ||
             category === "codes" ||
             category === "security" ||

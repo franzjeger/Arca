@@ -70,6 +70,7 @@ pub struct ItemSummaryDto {
     pub folder: String,
     pub has_totp: bool,
     pub is_deleted: bool,
+    pub favorite: bool,
     pub modified_at: i64,
 }
 
@@ -89,6 +90,7 @@ pub struct ItemDetailDto {
     /// (None when there is no password). Derived metadata, not the secret.
     pub password_strength: Option<String>,
     pub is_deleted: bool,
+    pub favorite: bool,
     pub created_at: i64,
     pub modified_at: i64,
     // ---- Wi-Fi fields (empty/false for other kinds) ----
@@ -1465,6 +1467,7 @@ fn do_list_items(
             subtitle: s.subtitle,
             has_totp: s.has_totp,
             is_deleted: s.is_deleted,
+            favorite: s.favorite,
             modified_at: s.modified_at,
         })
         .collect())
@@ -1532,6 +1535,7 @@ impl ItemDetailDto {
             has_totp: false,
             password_strength: None,
             is_deleted: item.is_deleted(),
+            favorite: item.favorite,
             created_at: item.created_at,
             modified_at: item.modified_at,
             ssid: String::new(),
@@ -2341,6 +2345,20 @@ pub fn ssh_agent_info(app: tauri::AppHandle) -> SshAgentInfo {
         available: cfg!(any(unix, windows)) && !socket.is_empty(),
         socket,
     }
+}
+
+#[tauri::command]
+pub fn set_item_favorite(state: St<'_>, id: String, favorite: bool) -> Result<(), CmdError> {
+    do_set_item_favorite(state.inner(), &id, favorite)
+}
+
+fn do_set_item_favorite(state: &Mutex<AppState>, id: &str, favorite: bool) -> Result<(), CmdError> {
+    let mut st = write_guard(state)?;
+    st.touch();
+    let uuid = parse_id(id)?;
+    st.vault_mut()?.set_favorite(uuid, favorite, now_millis())?;
+    persist(&mut st)?;
+    Ok(())
 }
 
 #[tauri::command]

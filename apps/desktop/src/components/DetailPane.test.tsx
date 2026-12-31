@@ -18,6 +18,7 @@ vi.mock("../lib/api", async () => {
         socket: "",
         available: false,
       }),
+      setItemFavorite: vi.fn().mockResolvedValue(undefined),
     },
   };
 });
@@ -74,4 +75,29 @@ describe("DetailPane editor safety", () => {
       expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
     },
   );
+
+  it("toggles favorite status via setItemFavorite", async () => {
+    const { api } = await import("../lib/api");
+    const onChanged = vi.fn();
+    const onCopy = vi.fn();
+    const { fireEvent, waitFor } = await import("@testing-library/react");
+    render(
+      <DetailPane
+        detail={{ ...detail("login"), favorite: false }}
+        onEdit={vi.fn()}
+        onChanged={onChanged}
+        onCopy={onCopy}
+      />,
+    );
+    const btn = screen.getByRole("button", { name: "Add to favorites" });
+    fireEvent.click(btn);
+    await waitFor(() => {
+      expect(api.setItemFavorite).toHaveBeenCalledWith(
+        "00000000-0000-0000-0000-000000000001",
+        true,
+      );
+      expect(onChanged).toHaveBeenCalledOnce();
+      expect(onCopy).toHaveBeenCalledWith("Added to favorites");
+    });
+  });
 });

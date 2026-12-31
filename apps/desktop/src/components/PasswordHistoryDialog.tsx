@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, errorMessage, type PasswordHistoryEntry } from "../lib/api";
 import { Dialog } from "./Dialog";
+import { ClockIcon } from "./icons";
+import { ModalCard, ModalHeader } from "./ui";
 
 export function PasswordHistoryDialog({ itemId, onClose, onRestored }: {
   itemId: string; onClose: () => void; onRestored: () => void;
@@ -18,9 +20,10 @@ export function PasswordHistoryDialog({ itemId, onClose, onRestored }: {
     return () => { alive = false; };
   }, [itemId]);
   return <Dialog label="Password history" onClose={onClose} dismissible={!busy}>
-    <div className="w-full max-w-lg rounded-2xl border border-hairline bg-panel p-5 shadow-2xl">
-      <h2 className="text-[15px] font-semibold text-neutral-100">Password history</h2>
-      <p className="mt-2 text-[12px] text-neutral-400">The last 20 password changes made after updating Arca are kept encrypted. Restoring changes only the saved password in Arca; it does not change the password on the website or network.</p>
+    <ModalCard size="lg">
+      <ModalHeader icon={<ClockIcon className="h-4 w-4" />} title="Password history" />
+      <div className="p-5">
+      <p className="text-[12px] text-neutral-400">The last 20 password changes made after updating Arca are kept encrypted. Restoring changes only the saved password in Arca; it does not change the password on the website or network.</p>
       {!entries && !error && <p role="status" className="mt-4 text-[13px]">Loading…</p>}
       {entries?.length === 0 && <p className="mt-4 text-[13px] text-neutral-300">No previous passwords yet.</p>}
       <ul className="my-4 max-h-[45vh] overflow-y-auto">
@@ -50,7 +53,8 @@ export function PasswordHistoryDialog({ itemId, onClose, onRestored }: {
       </div>}
       {error && <p role="alert" className="my-2 text-[12px] text-red-400">{error}</p>}
       {message && <p role="status" className="my-2 text-[12px] text-neutral-300">{message}</p>}
-      <div className="flex justify-end"><button disabled={busy} onClick={onClose} className="rounded-lg bg-accent px-4 py-2 text-[13px] text-white">Done</button></div>
-    </div>
+      <div className="flex justify-end"><button disabled={busy} onClick={onClose} className="rounded-xl bg-accent px-4 py-2 text-[13px] font-medium text-white shadow-sm shadow-accent/20 transition-colors hover:bg-accent/90">Done</button></div>
+      </div>
+    </ModalCard>
   </Dialog>;
 }

@@ -114,4 +114,15 @@ describe("EditDialog drafts", () => {
     expect(screen.getByPlaceholderText("GitHub")).toHaveValue("My edit");
     expect(getItem).not.toHaveBeenCalled();
   });
+
+  it("shows live password strength feedback as the user types", async () => {
+    const user = userEvent.setup();
+    render(<EditDialog itemId={null} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const pw = document.querySelector('input[type="password"]')!;
+    await user.type(pw, "abc");
+    expect(screen.getByText(/Weak · 3 chars/)).toBeInTheDocument();
+    await user.clear(pw);
+    await user.type(pw, "CorrectHorse99!#Battery");
+    expect(screen.getByText(/Strong · 23 chars/)).toBeInTheDocument();
+  });
 });

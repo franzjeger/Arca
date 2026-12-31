@@ -283,6 +283,7 @@ mod tests {
             revision_ancestors: Vec::new(),
             password_history: Vec::new(),
             sync_conflict: None,
+            favorite: false,
             data: login(title),
         }
     }

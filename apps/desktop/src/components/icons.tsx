@@ -28,6 +28,24 @@ export const BookmarkIcon = ({ className }: P) => (
   </svg>
 );
 
+export const StarIcon = ({
+  className,
+  filled = false,
+}: P & { filled?: boolean }) => (
+  <svg
+    className={className}
+    viewBox="0 0 24 24"
+    fill={filled ? "currentColor" : "none"}
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="m12 2.8 2.85 5.77 6.37.93-4.61 4.49 1.09 6.35L12 17.34l-5.7 3 1.09-6.35L2.78 9.5l6.37-.93L12 2.8Z" />
+  </svg>
+);
+
 export const FolderIcon = ({ className }: P) => (
   <svg {...base(className)}>
     <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2h8A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5Z" />

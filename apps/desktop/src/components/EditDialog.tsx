@@ -178,6 +178,9 @@ export function EditDialog({
                   Generate
                 </button>
               </div>
+              {form.password.length > 0 && (
+                <LiveStrengthBar password={form.password} />
+              )}
               {showGen && (
                 <PasswordGenerator
                   onUse={(pw) => {
@@ -227,5 +230,35 @@ export function EditDialog({
         />
       </ModalCard>
     </Dialog>
+  );
+}
+
+function LiveStrengthBar({ password }: { password: string }) {
+  const classes =
+    (/[a-z]/.test(password) ? 1 : 0) +
+    (/[A-Z]/.test(password) ? 1 : 0) +
+    (/\d/.test(password) ? 1 : 0) +
+    (/[^a-zA-Z0-9]/.test(password) ? 1 : 0);
+  const score =
+    password.length >= 16 && classes >= 3
+      ? 3
+      : password.length >= 12 && classes >= 2
+        ? 2
+        : 1;
+  const meta =
+    score === 3
+      ? { label: "Strong", bar: "bg-green-400", text: "text-green-400", w: "w-full" }
+      : score === 2
+        ? { label: "Fair", bar: "bg-amber-400", text: "text-amber-400", w: "w-2/3" }
+        : { label: "Weak", bar: "bg-red-400", text: "text-red-400", w: "w-1/3" };
+  return (
+    <div className="mt-2 flex items-center gap-2.5">
+      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-fill/8">
+        <div className={`h-full rounded-full transition-all ${meta.bar} ${meta.w}`} />
+      </div>
+      <span className={`text-[11px] font-medium ${meta.text}`}>
+        {meta.label} · {password.length} chars
+      </span>
+    </div>
   );
 }

@@ -9,6 +9,7 @@ import {
   LockIcon,
   PlusIcon,
   SearchIcon,
+  StarIcon,
 } from "./icons";
 
 type PaletteRow =
@@ -43,7 +44,9 @@ export function CommandPalette({
 
   const rows = useMemo<PaletteRow[]>(() => {
     const q = query.trim().toLowerCase();
-    const activeItems = items.filter((i) => !i.isDeleted);
+    const activeItems = items
+      .filter((i) => !i.isDeleted)
+      .sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite));
     const matchedItems = (
       q
         ? activeItems.filter((i) => {
@@ -173,8 +176,16 @@ export function CommandPalette({
                     >
                       <Tile letter={item.letter} seed={item.title || item.id} />
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-[13px] font-semibold text-neutral-100">
-                          {item.title || "Untitled"}
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-[13px] font-semibold text-neutral-100">
+                            {item.title || "Untitled"}
+                          </span>
+                          {item.favorite && (
+                            <StarIcon
+                              filled
+                              className="h-3.5 w-3.5 shrink-0 text-amber-400"
+                            />
+                          )}
                         </div>
                         {item.subtitle && (
                           <div className="truncate text-[11.5px] text-neutral-400">

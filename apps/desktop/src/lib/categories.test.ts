@@ -24,15 +24,15 @@ function item(
 }
 
 const items = [
-  item("login", "login"),
+  item("login", "login", { favorite: true }),
   item("code", "login", { hasTotp: true }),
   item("passkey", "passkey"),
   item("wifi", "wifi"),
   item("ssh", "sshKey"),
-  item("note", "secureNote"),
+  item("note", "secureNote", { favorite: true }),
   item("bookmark", "bookmark"),
   item("future", "unknown"),
-  item("deleted", "login", { isDeleted: true, hasTotp: true }),
+  item("deleted", "login", { isDeleted: true, hasTotp: true, favorite: true }),
 ];
 
 describe("category filtering", () => {
@@ -41,6 +41,7 @@ describe("category filtering", () => {
       "all",
       ["login", "code", "passkey", "wifi", "ssh", "note", "bookmark", "future"],
     ],
+    ["favorites", ["login", "note"]],
     ["passkeys", ["passkey"]],
     ["codes", ["code"]],
     ["wifi", ["wifi"]],

@@ -122,6 +122,7 @@ export interface ItemSummary {
   folder: string;
   hasTotp: boolean;
   isDeleted: boolean;
+  favorite?: boolean;
   modifiedAt: number;
 }
 
@@ -157,6 +158,7 @@ export interface ItemDetail {
   hasTotp: boolean;
   passwordStrength: PasswordStrength | null;
   isDeleted: boolean;
+  favorite?: boolean;
   createdAt: number;
   modifiedAt: number;
   /** Wi-Fi only (empty/false for other kinds). */
@@ -542,6 +544,8 @@ export const api = {
   sshImport: (picks: { file: string; passphrase?: string }[]) =>
     invoke<SshImportResult>("ssh_import", { picks }),
   deleteItem: (id: string) => invoke<void>("delete_item", { id }),
+  setItemFavorite: (id: string, favorite: boolean) =>
+    invoke<void>("set_item_favorite", { id, favorite }),
   // Empty on macOS unless Arca has Full Disk Access — reading another app's
   // Application Support directory is refused there. Linux and Windows have no
   // such wall.

@@ -11,12 +11,14 @@ import {
   NoteIcon,
   ShieldIcon,
   SshIcon,
+  StarIcon,
   TrashIcon,
   WifiIcon,
 } from "./icons";
 
 const ICONS: Record<CategoryId, ComponentType<{ className?: string }>> = {
   all: KeyIcon,
+  favorites: StarIcon,
   passkeys: PasskeyIcon,
   codes: ClockIcon,
   wifi: WifiIcon,
@@ -99,7 +101,9 @@ export function Sidebar({
                       ? "bg-accent text-white shadow-xs"
                       : c.id === "deleted"
                         ? "bg-fill/5 text-neutral-400 group-hover:text-neutral-200"
-                        : "bg-accent/10 text-accent group-hover:bg-accent/15"
+                        : c.id === "favorites"
+                          ? "bg-amber-500/12 text-amber-400 group-hover:bg-amber-500/20"
+                          : "bg-accent/10 text-accent group-hover:bg-accent/15"
                   }`}
                 >
                   <Icon className="h-4 w-4" />

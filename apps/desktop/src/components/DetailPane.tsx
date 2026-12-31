@@ -13,6 +13,7 @@ import {
   ExternalLinkIcon,
   EyeIcon,
   EyeOffIcon,
+  StarIcon,
   TrashIcon,
 } from "./icons";
 import { Tile } from "./Tile";
@@ -127,6 +128,31 @@ export function DetailPane({
           )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {!detail.isDeleted && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = !detail.favorite;
+                api
+                  .setItemFavorite(detail.id, next)
+                  .then(() => {
+                    onChanged();
+                    onCopy(next ? "Added to favorites" : "Removed from favorites");
+                  })
+                  .catch((e) => onCopy(toastError(errorMessage(e))));
+              }}
+              aria-label={detail.favorite ? "Remove from favorites" : "Add to favorites"}
+              aria-pressed={!!detail.favorite}
+              title={detail.favorite ? "Remove from favorites" : "Add to favorites"}
+              className={`flex h-8 w-8 items-center justify-center rounded-xl ring-1 transition-all ${
+                detail.favorite
+                  ? "bg-amber-500/15 text-amber-400 ring-amber-500/30 hover:bg-amber-500/25"
+                  : "bg-fill/5 text-neutral-400 ring-line/10 hover:bg-fill/10 hover:text-amber-300"
+              }`}
+            >
+              <StarIcon filled={!!detail.favorite} className="h-4 w-4" />
+            </button>
+          )}
           {(detail.kind === "login" || detail.kind === "wifi") && (
             <button
               className="rounded-xl bg-fill/5 px-3 py-1.5 text-[12px] font-medium text-neutral-300 ring-1 ring-line/10 transition-colors hover:bg-fill/10 hover:text-neutral-100"

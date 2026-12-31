@@ -421,6 +421,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::ssh_public_key,
         commands::ssh_agent_info,
         commands::delete_item,
+        commands::set_item_favorite,
         commands::restore_item,
         commands::purge_item,
         commands::current_totp,

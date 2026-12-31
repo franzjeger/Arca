@@ -10,6 +10,7 @@ import {
   PasskeyIcon,
   PlusIcon,
   SshIcon,
+  StarIcon,
   TrashIcon,
   WifiIcon,
 } from "./icons";
@@ -446,6 +447,12 @@ function Row({
             isSel ? "text-accent" : "text-neutral-600 group-hover:text-neutral-400"
           }`}
         >
+          {item.favorite && (
+            <StarIcon
+              filled
+              className="h-3.5 w-3.5 text-amber-400"
+            />
+          )}
           {item.hasTotp && <ClockIcon className="h-4 w-4" />}
           {item.kind === "passkey" && <PasskeyIcon className="h-4 w-4" />}
           {item.kind === "wifi" && <WifiIcon className="h-4 w-4" />}
