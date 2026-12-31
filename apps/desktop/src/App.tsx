@@ -24,6 +24,8 @@ import {
   onPasskeyVerifyRequest,
   onPasskeyChoiceRequest,
   onPasskeyChoiceClosed,
+  onBiometricPrompt,
+  type BiometricPromptState,
   type PasskeyChoiceRequest,
   onSyncMerged,
   onAutoFillPublished,
@@ -52,6 +54,8 @@ import { Sidebar } from "./components/Sidebar";
 import { EntryList } from "./components/EntryList";
 import { DetailPane } from "./components/DetailPane";
 import { LockScreen } from "./components/LockScreen";
+import { BiometricPromptDialog } from "./components/BiometricPromptDialog";
+import { CommandPalette } from "./components/CommandPalette";
 import { TouchIdBanner } from "./components/TouchIdBanner";
 import { AppDialogs } from "./components/AppDialogs";
 import { Toast } from "./components/Toast";
@@ -78,11 +82,14 @@ export default function App() {
   type Editor = { id: string | null; kind: EditorKind | "ssh" };
   const [editing, setEditing] = useState<Editor | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [conflictsOpen, setConflictsOpen] = useState(false);
   const [passkeyChoice, setPasskeyChoice] = useState<PasskeyChoiceRequest | null>(null);
   const [consent, setConsent] = useState<FillConsent | null>(null);
   const [passkeyVerify, setPasskeyVerify] =
     useState<PasskeyVerifyRequest | null>(null);
+  const [biometricPrompt, setBiometricPrompt] =
+    useState<BiometricPromptState>({ active: false });
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [movingBookmarks, setMovingBookmarks] = useState<string[] | null>(null);
@@ -168,6 +175,7 @@ export default function App() {
         setAutoLocked(false);
         void refreshStatus();
       }),
+      onBiometricPrompt((state) => setBiometricPrompt(state)),
       onAutoFillPublished(({ count, ok, message }) => {
         // Silent on the happy path — nobody needs a receipt every unlock. Loud
         // when the OS took nothing, which is the case that looks like a bug in
@@ -319,6 +327,66 @@ export default function App() {
         i.folder.toLowerCase().includes(q),
     );
   }, [items, category, search, searchResult, issuesById]);
+
+  // Global keyboard shortcuts while unlocked:
+  // Ctrl/Cmd+K (command palette), Ctrl/Cmd+N (new login), Ctrl/Cmd+L (lock),
+  // Ctrl/Cmd+, (settings), and Up/Down list navigation when no dialog/input is focused.
+  useEffect(() => {
+    if (!status?.unlocked) {
+      setPaletteOpen(false);
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (mod && key === "k") {
+        e.preventDefault();
+        setPaletteOpen((open) => !open);
+        return;
+      }
+      // Leave dialog/modal interactions untouched for all other shortcuts.
+      if (document.querySelector("dialog[open]")) return;
+      if (mod && key === "n") {
+        e.preventDefault();
+        setEditing({ id: null, kind: "login" });
+        return;
+      }
+      if (mod && key === ",") {
+        e.preventDefault();
+        setSettingsOpen(true);
+        return;
+      }
+      if (mod && key === "l") {
+        e.preventDefault();
+        void api.lock().catch(() => {}).then(() => refreshStatus());
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const inField =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+      if (!inField && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        const ordered = displayOrder(visible, category === "bookmarks");
+        if (ordered.length === 0) return;
+        e.preventDefault();
+        const cur = ordered.findIndex((i) => i.id === selectedId);
+        const next =
+          e.key === "ArrowDown"
+            ? cur < 0 || cur >= ordered.length - 1
+              ? 0
+              : cur + 1
+            : cur <= 0
+              ? ordered.length - 1
+              : cur - 1;
+        setSelectedId(ordered[next].id);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [status?.unlocked, visible, category, selectedId, refreshStatus]);
 
   // ---- multi-select (bulk restore / delete) --------------------------------
   const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
@@ -473,6 +541,7 @@ export default function App() {
             success or failure — always lands here, not on the unlocked screen.
             Without this the app just locked with no explanation. */}
         <Toast message={toast} onDone={() => setToast(null)} />
+        <BiometricPromptDialog prompt={biometricPrompt} />
       </Shell>
     );
   }
@@ -480,7 +549,9 @@ export default function App() {
   const categoryLabel =
     CATEGORIES.find((c) => c.id === category)?.label ?? "All";
   const emptyHint =
-    category === "wifi"
+    category === "favorites"
+      ? "No favorites yet — click the star on any item to pin it here."
+      : category === "wifi"
       ? "No Wi-Fi networks yet — click + to add one."
       : category === "sshKeys"
         ? "No SSH keys yet — click + to generate one, or to import yours from ~/.ssh."
@@ -495,7 +566,7 @@ export default function App() {
                 : "No items yet — click + to add one.";
 
   return (
-    <Shell>
+    <Shell onOpenPalette={() => setPaletteOpen(true)}>
       {status.biometricAvailable && !status.hasQuickUnlock && (
         <TouchIdBanner onEnabled={refreshStatus} onToast={setToast} />
       )}
@@ -548,6 +619,7 @@ export default function App() {
             ) : undefined
           }
           onAdd={
+            category === "favorites" ||
             category === "passkeys" ||
             category === "codes" ||
             category === "security" ||
@@ -607,6 +679,22 @@ export default function App() {
       </div>
 
       <VaultStatusBar onOpenSettings={() => setSettingsOpen(true)} conflictCount={items.filter(isSyncConflict).length} onReviewConflicts={() => setConflictsOpen(true)} onToast={setToast} />
+      {paletteOpen && (
+        <CommandPalette
+          items={items}
+          onClose={() => setPaletteOpen(false)}
+          onSelectItem={(item) => {
+            setCategory("all");
+            setSearch("");
+            clearSelection();
+            setSelectedId(item.id);
+          }}
+          onAddLogin={() => setEditing({ id: null, kind: "login" })}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onLock={handleLock}
+          onToast={setToast}
+        />
+      )}
       <AppDialogs
         items={items}
         status={status}
@@ -634,14 +722,21 @@ export default function App() {
         setPasskeyVerify={setPasskeyVerify}
         toast={toast}
       />
+      <BiometricPromptDialog prompt={biometricPrompt} />
     </Shell>
   );
 }
 
-function Shell({ children }: { children: ReactNode }) {
+function Shell({
+  children,
+  onOpenPalette,
+}: {
+  children: ReactNode;
+  onOpenPalette?: () => void;
+}) {
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-canvas text-neutral-100">
-      <TitleBar />
+      <TitleBar onOpenPalette={onOpenPalette} />
       {children}
     </div>
   );
@@ -649,9 +744,20 @@ function Shell({ children }: { children: ReactNode }) {
 
 function EmptyDetail() {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center bg-canvas text-neutral-600">
-      <KeyIcon className="h-10 w-10" />
-      <p className="mt-3 text-[13px]">Select an item to view its details</p>
+    <div className="flex flex-1 flex-col items-center justify-center bg-canvas p-8 text-center">
+      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-fill/4 text-neutral-500 ring-1 ring-line/8">
+        <KeyIcon className="h-7 w-7" />
+      </div>
+      <p className="mt-4 text-[14px] font-medium text-neutral-300">
+        Select an item to view its details
+      </p>
+      <p className="mt-1.5 text-[12px] text-neutral-500">
+        Press{" "}
+        <kbd className="rounded-md bg-fill/6 px-1.5 py-0.5 text-[11px] font-medium text-neutral-300 ring-1 ring-line/10">
+          Ctrl+K
+        </kbd>{" "}
+        to search or run quick actions
+      </p>
     </div>
   );
 }

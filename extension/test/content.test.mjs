@@ -76,7 +76,7 @@ check(
 // A generated password must be shown (a random string in a masked box the user
 // can't read is the other half of the complaint), with a gesture-safe copy.
 check(
-  /openPanel\(anchor, buildGeneratedNote\(out\.password\)\)/.test(source),
+  /openPanel\(anchor, buildGeneratedNote\(out\.password, anchor\)\)/.test(source),
   "generateInto must reveal the generated value, not just a 'filled' note",
 );
 check(
@@ -257,6 +257,31 @@ check(
     /requestUnlock\(anchor, isIdentifier, picked, seenLongEnough\(row\)\)/.test(source) &&
     /await useItem\(chosen, anchor, isIdentifier, seen\)/.test(source),
   "a passkey pick must be recorded only for a row the browser reported visible",
+);
+
+// Native <dialog>.showModal() makes overlays on documentElement inert, and
+// modal focus-traps/outside-click handlers break picker rows if mousedown
+// steals focus or bubbles out.
+check(
+  /function overlayContainerFor\(anchor\)[\s\S]{0,400}dialog:modal/.test(source) &&
+    /mountOverlay\(panelHost, anchor\)/.test(source),
+  "picker overlays must mount inside an active modal dialog so clicks are not inert",
+);
+check(
+  /panel\.addEventListener\("mousedown"[\s\S]{0,160}e\.preventDefault\(\)/.test(source),
+  "picker mousedown must keep focus on the input so modal focus-traps do not close it before click",
+);
+check(
+  /function fieldScope\(el\)[\s\S]{0,400}\[role="dialog"\], \[aria-modal="true"\]/.test(source),
+  "field scoping must isolate modal inputs from background forms",
+);
+check(
+  /e\.key === "ArrowDown"[\s\S]{0,600}e\.key === "Enter" && activeRowIndex >= 0 && e\.isTrusted/.test(source),
+  "picker supports ArrowDown/ArrowUp/Enter keyboard navigation gated on trusted keystrokes",
+);
+check(
+  /sybr-generated-regen[\s\S]{0,400}generateInto\(anchor\)/.test(source),
+  "generated password note includes a regenerate button",
 );
 
 console.log(`content script: ${checks} checks passed`);

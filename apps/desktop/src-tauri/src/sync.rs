@@ -17,20 +17,23 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use vault_sync::drive::{arca_credentials, sync_configured, DriveStore, RefreshTokenStore};
 use vault_sync::oauth::{OAuthClient, Pkce};
+use vault_sync::webdav::{normalize_base_url, WebDavConfig, WebDavCredentialStore, WebDavStore};
 use vault_sync::{
-    LocalError, LocalVault, Push, RemoteStore, SyncEngine, SyncObserver, SyncStatus, ThisDevice,
+    CycleError, LocalError, LocalVault, Push, RemoteFile, RemoteStore, SyncEngine, SyncObserver,
+    SyncStatus, ThisDevice,
 };
 use zeroize::Zeroizing;
 
 use crate::state::AppState;
 
-/// Keychain slot for the refresh token.
+/// Keychain slots for sync credentials.
 const SECRET_SERVICE: &str = "no.sybr.vault";
 const SECRET_ACCOUNT: &str = "gdrive-refresh-token";
+const WEBDAV_SECRET_ACCOUNT: &str = "webdav-sync-config";
 
 /// Background sync cadence.
 const SYNC_INTERVAL: Duration = Duration::from_secs(30);
@@ -57,6 +60,95 @@ impl RefreshTokenStore for KeychainTokens {
     fn read(&self) -> Result<Option<Zeroizing<String>>, String> {
         vault_store::secrets::get(SECRET_SERVICE, SECRET_ACCOUNT)
             .map_err(|_| "keychain read failed".to_string())
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct StoredWebDav {
+    url: String,
+    username: String,
+    password: String,
+}
+
+/// WebDAV credentials stored in the OS secret store (never plaintext config).
+struct KeychainWebDav;
+
+impl WebDavCredentialStore for KeychainWebDav {
+    fn exists(&self) -> bool {
+        vault_store::secrets::exists(SECRET_SERVICE, WEBDAV_SECRET_ACCOUNT)
+    }
+
+    fn read(&self) -> Result<Option<WebDavConfig>, String> {
+        let Some(raw) = vault_store::secrets::get(SECRET_SERVICE, WEBDAV_SECRET_ACCOUNT)
+            .map_err(|_| "keychain read failed".to_string())?
+        else {
+            return Ok(None);
+        };
+        let parsed: StoredWebDav = serde_json::from_str(&raw)
+            .map_err(|_| "stored WebDAV configuration is corrupted".to_string())?;
+        Ok(Some(WebDavConfig {
+            url: parsed.url,
+            username: parsed.username,
+            password: parsed.password,
+        }))
+    }
+}
+
+/// Routes sync operations to whichever remote backend is configured
+/// (WebDAV when configured, otherwise Google Drive).
+struct ActiveRemoteStore {
+    drive: Arc<DriveStore>,
+    webdav: Arc<WebDavStore>,
+}
+
+impl ActiveRemoteStore {
+    fn active_provider(&self) -> Option<&'static str> {
+        if self.webdav.is_connected() {
+            Some("webdav")
+        } else if self.drive.is_connected() {
+            Some("google_drive")
+        } else {
+            None
+        }
+    }
+
+    fn active(&self) -> &dyn RemoteStore {
+        if self.webdav.is_connected() {
+            self.webdav.as_ref()
+        } else {
+            self.drive.as_ref()
+        }
+    }
+}
+
+impl RemoteStore for ActiveRemoteStore {
+    fn is_connected(&self) -> bool {
+        self.webdav.is_connected() || self.drive.is_connected()
+    }
+
+    fn list(&self) -> Result<Vec<RemoteFile>, CycleError> {
+        self.active().list()
+    }
+
+    fn download(&self, id: &str) -> Result<Vec<u8>, CycleError> {
+        self.active().download(id)
+    }
+
+    fn checksum(&self, id: &str) -> Result<String, CycleError> {
+        self.active().checksum(id)
+    }
+
+    fn delete(&self, id: &str) -> Result<(), CycleError> {
+        self.active().delete(id)
+    }
+
+    fn upload(&self, existing: Option<&str>, bytes: &[u8]) -> Result<RemoteFile, CycleError> {
+        self.active().upload(existing, bytes)
+    }
+
+    fn invalidate_auth(&self) {
+        self.drive.invalidate_auth();
+        self.webdav.invalidate_auth();
     }
 }
 
@@ -195,9 +287,11 @@ impl SyncObserver for TauriEvents {
 
 struct Sync {
     engine: Arc<SyncEngine>,
-    /// The same store the engine holds, kept concretely so sign-in can seed the
-    /// access token and read the account label.
+    /// The Drive backend, kept concretely so sign-in can seed the access token
+    /// and read the account label.
     drive: Arc<DriveStore>,
+    /// Active remote backend router (WebDAV or Google Drive).
+    remote: Arc<ActiveRemoteStore>,
     /// This computer, as the copies it pushes name it.
     device: ThisDevice,
     /// The vault file, for what is kept beside it. Read without the app state,
@@ -217,6 +311,11 @@ fn sync(app: &AppHandle) -> &'static Sync {
             arca_credentials(),
             Arc::new(KeychainTokens),
         ));
+        let webdav = Arc::new(WebDavStore::new(Arc::new(KeychainWebDav)));
+        let remote = Arc::new(ActiveRemoteStore {
+            drive: drive.clone(),
+            webdav,
+        });
         let device = this_device(app);
         let vault_path = app
             .state::<Mutex<AppState>>()
@@ -224,7 +323,7 @@ fn sync(app: &AppHandle) -> &'static Sync {
             .ok()
             .map(|st| st.store.path().to_path_buf());
         let engine = Arc::new(SyncEngine::new(
-            drive.clone(),
+            remote.clone(),
             Arc::new(AppStateVault {
                 app: app.clone(),
                 device: device.clone(),
@@ -234,6 +333,7 @@ fn sync(app: &AppHandle) -> &'static Sync {
         Sync {
             engine,
             drive,
+            remote,
             device,
             vault_path,
         }
@@ -270,12 +370,13 @@ pub struct SyncStatusDto {
     pub pending: bool,
     pub syncing: bool,
     pub connected: bool,
+    pub provider: Option<String>,
     pub account: Option<String>,
     pub last_sync_unix: Option<u64>,
     pub last_error: Option<String>,
     /// The master password was changed on another device; see [`rotated_copy`].
     pub needs_password: bool,
-    /// Devices whose latest changes Drive had lost, until the user has seen it.
+    /// Devices whose latest changes the remote had lost, until the user has seen it.
     pub rolled_back: Vec<String>,
 }
 
@@ -285,6 +386,10 @@ impl From<&SyncStatus> for SyncStatusDto {
             pending: s.pending,
             syncing: s.syncing,
             connected: s.connected,
+            provider: SYNC
+                .get()
+                .and_then(|sync| sync.remote.active_provider())
+                .map(str::to_string),
             account: s.account.clone(),
             last_sync_unix: s.last_sync_unix,
             last_error: s.last_error.clone(),
@@ -405,6 +510,7 @@ pub fn connect(app: &AppHandle) -> Result<String, String> {
     let code = await_redirect(listener)?;
     let tokens = oauth.exchange_code(&code, &pkce, &redirect)?;
 
+    let _ = vault_store::secrets::delete(SECRET_SERVICE, WEBDAV_SECRET_ACCOUNT);
     vault_store::secrets::set(SECRET_SERVICE, SECRET_ACCOUNT, &tokens.refresh_token)
         .map_err(|_| "could not store the refresh token in the OS keychain")?;
 
@@ -422,8 +528,43 @@ pub fn connect(app: &AppHandle) -> Result<String, String> {
     Ok(account)
 }
 
+/// Connect a self-hosted WebDAV folder (Nextcloud, OwnCloud, Synology, etc.).
+/// Verifies credentials and reachability first, then saves them in the OS
+/// secret store and activates WebDAV as the sync backend.
+pub fn connect_webdav(
+    app: &AppHandle,
+    url: String,
+    username: String,
+    password: String,
+) -> Result<String, String> {
+    let normalized = normalize_base_url(&url)?;
+    let cfg = WebDavConfig {
+        url: normalized.clone(),
+        username: username.trim().to_string(),
+        password,
+    };
+    let label = WebDavStore::test_connection(&cfg)?;
+
+    let serialized = Zeroizing::new(
+        serde_json::to_string(&StoredWebDav {
+            url: normalized,
+            username: cfg.username.clone(),
+            password: cfg.password.clone(),
+        })
+        .map_err(|_| "failed to serialize WebDAV configuration".to_string())?,
+    );
+    let _ = vault_store::secrets::delete(SECRET_SERVICE, SECRET_ACCOUNT);
+    vault_store::secrets::set(SECRET_SERVICE, WEBDAV_SECRET_ACCOUNT, &serialized)
+        .map_err(|_| "could not store WebDAV credentials in the OS keychain")?;
+
+    let sync = sync(app);
+    sync.drive.invalidate_auth();
+    sync.engine.set_account(Some(label.clone()));
+    Ok(label)
+}
+
 /// First-run restore: adopt the vault that already lives in the signed-in
-/// Google account as THIS device's vault.
+/// remote account (Google Drive or WebDAV) as THIS device's vault.
 ///
 /// This is the path [`merge_remotes`]' refusal deliberately leaves open. A
 /// fresh install that *creates* a vault mints a new vault key; the copy on
@@ -439,26 +580,26 @@ pub fn connect(app: &AppHandle) -> Result<String, String> {
 /// local vault file already exists — replacing an existing vault stays a
 /// deliberate, separate act, not something a lock-screen button can do.
 pub fn bootstrap(app: &AppHandle, master_password: &str) -> Result<(), String> {
-    if !sync_configured() {
-        return Err(vault_sync::drive::UNCONFIGURED.to_string());
-    }
     let sync = sync(app);
-    if !sync.drive.is_connected() {
-        return Err("Sign in with Google first.".into());
+    if !sync.remote.is_connected() {
+        if !sync_configured() {
+            return Err(vault_sync::drive::UNCONFIGURED.to_string());
+        }
+        return Err("Connect a sync account first.".into());
     }
 
     // Network and key derivation happen BEFORE the state lock: nothing below
     // may stall the UI's other commands behind a download or an Argon2id run.
-    let files = sync.drive.list().map_err(|e| e.to_string())?;
+    let files = sync.remote.list().map_err(|e| e.to_string())?;
     if files.is_empty() {
-        return Err("No vault was found in this Google account.".into());
+        return Err("No vault was found in this sync account.".into());
     }
     // The copy from the latest master password change, whose password is the
     // one the user knows. Otherwise the oldest (the `list` order): after a
     // historical create race, that is the lineage every device converged on.
     let mut newest: Option<vault_core::Vault> = None;
     for file in &files {
-        let bytes = sync.drive.download(&file.id).map_err(|e| e.to_string())?;
+        let bytes = sync.remote.download(&file.id).map_err(|e| e.to_string())?;
         let Ok(copy) = vault_core::Vault::from_bytes(&bytes) else {
             continue;
         };
@@ -490,11 +631,12 @@ pub fn bootstrap(app: &AppHandle, master_password: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Forget the connection: delete the refresh token and clear state.
+/// Forget the connection: delete stored sync credentials and clear state.
 pub fn disconnect(app: &AppHandle) {
     let _ = vault_store::secrets::delete(SECRET_SERVICE, SECRET_ACCOUNT);
+    let _ = vault_store::secrets::delete(SECRET_SERVICE, WEBDAV_SECRET_ACCOUNT);
     let sync = sync(app);
-    sync.drive.invalidate_auth();
+    sync.remote.invalidate_auth();
     sync.engine.forget_account();
 }
 

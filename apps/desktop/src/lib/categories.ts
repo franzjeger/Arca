@@ -2,6 +2,7 @@ import type { ItemSummary } from "./api";
 
 export type CategoryId =
   | "all"
+  | "favorites"
   | "passkeys"
   | "codes"
   | "wifi"
@@ -18,6 +19,7 @@ export interface CategoryDef {
 
 export const CATEGORIES: CategoryDef[] = [
   { id: "all", label: "All" },
+  { id: "favorites", label: "Favorites" },
   { id: "passkeys", label: "Passkeys" },
   { id: "codes", label: "Codes" },
   { id: "wifi", label: "Wi-Fi" },
@@ -36,6 +38,8 @@ export function filterByCategory(
   switch (cat) {
     case "all":
       return items.filter((i) => !i.isDeleted);
+    case "favorites":
+      return items.filter((i) => !i.isDeleted && !!i.favorite);
     case "passkeys":
       return items.filter((i) => !i.isDeleted && i.kind === "passkey");
     case "codes":

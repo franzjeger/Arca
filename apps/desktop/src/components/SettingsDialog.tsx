@@ -101,6 +101,10 @@ export function SettingsDialog({
   const [pwOpen, setPwOpen] = useState(false);
   const [newPw, setNewPw] = useState("");
   const [confirmPw, setConfirmPw] = useState("");
+  const [webdavOpen, setWebdavOpen] = useState(false);
+  const [webdavUrl, setWebdavUrl] = useState("");
+  const [webdavUser, setWebdavUser] = useState("");
+  const [webdavPass, setWebdavPass] = useState("");
   const { status: sync, setStatus: setSync, error: syncError } = useSyncStatus();
 
   const connectSync = async () => {
@@ -117,12 +121,33 @@ export function SettingsDialog({
     }
   };
 
+  const connectWebdav = async () => {
+    if (busy || !webdavUrl.trim()) return;
+    setBusy(true);
+    try {
+      const account = await api.syncConnectWebdav(
+        webdavUrl.trim(),
+        webdavUser.trim(),
+        webdavPass,
+      );
+      setWebdavPass("");
+      setWebdavOpen(false);
+      onToast(`Connected to WebDAV (${account})`);
+      await api.syncNow();
+      setSync(await api.syncStatus());
+    } catch (e) {
+      onToast(toastError(errorMessage(e)));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const disconnectSync = async () => {
     setBusy(true);
     try {
       await api.syncDisconnect();
       setSync(await api.syncStatus());
-      onToast("Google sync disconnected");
+      onToast("Sync disconnected");
     } catch (e) {
       onToast(toastError(errorMessage(e)));
     } finally {
@@ -270,10 +295,12 @@ export function SettingsDialog({
   return (
     <Dialog label="Settings" onClose={onClose} dismissible={!busy && !savingSettings}>
       {reauthentication.dialog}
-      <div className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-2xl border border-hairline bg-panel shadow-2xl">
-        <div className="flex items-center gap-2 border-b border-hairline px-5 py-3.5">
-          <GearIcon className="h-5 w-5 text-accent" />
-          <h2 className="text-[15px] font-semibold text-neutral-100">
+      <div className="arca-card-elevated flex max-h-[85vh] w-full max-w-lg flex-col rounded-3xl border border-hairline bg-panel">
+        <div className="flex items-center gap-2.5 border-b border-hairline px-6 py-4">
+          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent/15 text-accent ring-1 ring-accent/25">
+            <GearIcon className="h-4 w-4" />
+          </span>
+          <h2 className="text-[16px] font-semibold tracking-tight text-neutral-50">
             Settings
           </h2>
         </div>
@@ -299,7 +326,7 @@ export function SettingsDialog({
                 get says "locked" without saying which setting locked it. */}
             <ToggleRow
               label="Lock when window loses focus"
-              hint="Strictest option. Filling from the browser still works — Arca holds off locking for a minute after the browser asks it to unlock — but every fill after that minute needs you to unlock again."
+              hint="Strictest option. Note: browser bookmark mirroring hides Arca's folder whenever the vault is locked — if you use mirrored bookmarks, prefer 'Require Touch ID before autofill' below instead."
               checked={settings.lockOnBlur}
               onChange={(v) => apply({ lockOnBlur: v })}
             />
@@ -397,6 +424,14 @@ export function SettingsDialog({
                 />
               </>
             )}
+            {info?.platform === "linux" && quickUnlock && <Row
+              label="Linux fingerprint & keychain"
+              hint="Uses fprintd for fingerprint prompts and stores the device key in your OS Secret Service (KWallet / gnome-keyring). Note: unlike macOS Secure Enclave, any process running as your user while the keyring is unlocked can read Secret Service entries."
+            >
+              <span className="rounded-lg bg-fill/6 px-2.5 py-1 text-[12px] text-neutral-300 ring-1 ring-line/10">
+                {status.biometricAvailable ? "fprintd active" : "Keyring only"}
+              </span>
+            </Row>}
             {info?.platform === "macos" && quickUnlock && <Row
               label="Touch ID protection"
               hint={status.quickUnlockProtected
@@ -431,15 +466,21 @@ export function SettingsDialog({
               </button>
             </Row>
             <Row
-              label="Sync with Google Drive"
+              label={sync?.provider === "webdav" ? "Sync with WebDAV" : "Cloud sync"}
               hint={
                 sync?.connected
-                  ? `Connected as ${sync.account ?? "Google"}. The encrypted vault syncs to a hidden app folder in your Drive; Google only ever sees ciphertext.${
-                      sync.lastSyncUnix
-                        ? ` Last sync ${new Date(sync.lastSyncUnix * 1000).toLocaleTimeString()}.`
-                        : ""
-                    }${sync.lastError ? ` Last error: ${sync.lastError}` : ""}`
-                  : "Keep all your devices in sync via your own Google account. Only the encrypted vault file is uploaded; Google can never read your passwords."
+                  ? sync.provider === "webdav"
+                    ? `Synced via WebDAV (${sync.account ?? "self-hosted"}). Only encrypted ciphertext is uploaded.${
+                        sync.lastSyncUnix
+                          ? ` Last sync ${new Date(sync.lastSyncUnix * 1000).toLocaleTimeString()}.`
+                          : ""
+                      }${sync.lastError ? ` Last error: ${sync.lastError}` : ""}`
+                    : `Connected as ${sync.account ?? "Google"}. The encrypted vault syncs to a hidden app folder in your Drive; Google only ever sees ciphertext.${
+                        sync.lastSyncUnix
+                          ? ` Last sync ${new Date(sync.lastSyncUnix * 1000).toLocaleTimeString()}.`
+                          : ""
+                      }${sync.lastError ? ` Last error: ${sync.lastError}` : ""}`
+                  : "Keep all your devices in sync via Google Drive or your own WebDAV server (Nextcloud, OwnCloud, Synology). Only the encrypted vault file is uploaded."
               }
             >
               {sync?.connected ? (
@@ -462,16 +503,78 @@ export function SettingsDialog({
                   </button>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void connectSync()}
-                  className="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-medium text-white hover:bg-accent/90 disabled:opacity-50"
-                >
-                  Sign in with Google
-                </button>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setWebdavOpen((v) => !v)}
+                    className="rounded-lg border border-hairline px-3 py-1.5 text-[13px] text-neutral-200 hover:bg-fill/5 disabled:opacity-50"
+                  >
+                    {webdavOpen ? "Cancel" : "WebDAV…"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void connectSync()}
+                    className="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+                  >
+                    Sign in with Google
+                  </button>
+                </div>
               )}
             </Row>
+            {webdavOpen && !sync?.connected && (
+              <div className="mb-3 flex flex-col gap-2 rounded-xl border border-hairline bg-fill/5 p-3">
+                <p className="text-[12px] text-neutral-400">
+                  Enter the HTTPS URL of a folder on your WebDAV server. Credentials are saved in your OS keychain.
+                </p>
+                <input
+                  type="url"
+                  placeholder="https://cloud.example.com/remote.php/dav/files/user/Arca"
+                  value={webdavUrl}
+                  autoFocus
+                  onChange={(e) => setWebdavUrl(e.target.value)}
+                  className="rounded-lg bg-fill/5 px-3 py-2 text-[13px] text-neutral-100 outline-hidden ring-1 ring-line/10 placeholder-neutral-600 focus:ring-accent/60"
+                  spellCheck={false}
+                />
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="Username"
+                    value={webdavUser}
+                    onChange={(e) => setWebdavUser(e.target.value)}
+                    className="min-w-0 flex-1 rounded-lg bg-fill/5 px-3 py-2 text-[13px] text-neutral-100 outline-hidden ring-1 ring-line/10 placeholder-neutral-600 focus:ring-accent/60"
+                    spellCheck={false}
+                  />
+                  <input
+                    type="password"
+                    placeholder="Password / app token"
+                    value={webdavPass}
+                    onChange={(e) => setWebdavPass(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && void connectWebdav()}
+                    className="min-w-0 flex-1 rounded-lg bg-fill/5 px-3 py-2 text-[13px] text-neutral-100 outline-hidden ring-1 ring-line/10 placeholder-neutral-600 focus:ring-accent/60"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setWebdavOpen(false)}
+                    className="rounded-lg px-3 py-1.5 text-[13px] text-neutral-300 hover:bg-fill/5"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || !webdavUrl.trim()}
+                    onClick={() => void connectWebdav()}
+                    className="rounded-lg bg-accent px-4 py-1.5 text-[13px] font-medium text-white hover:bg-accent/90 disabled:opacity-50"
+                  >
+                    Connect WebDAV
+                  </button>
+                </div>
+              </div>
+            )}
             {sync?.connected && <SyncDevices refreshKey={sync.lastSyncUnix} />}
             <Row
               label="Change master password"
@@ -521,8 +624,8 @@ export function SettingsDialog({
               onChange={(v) => apply({ handlePasskeys: v })}
             />
             <ToggleRow
-              label="Ask for the master password on every passkey use"
-              hint="Off: an unlocked vault plus one click in Arca (the account you pick) signs you in. On: every passkey sign-in and registration asks again, with Touch ID on a Mac and your master password elsewhere."
+              label="Ask for verification on every passkey use"
+              hint="Off: an unlocked vault plus one click in Arca (the account you pick) signs you in. On: every passkey sign-in and registration asks again using Touch ID / system fingerprint, or your master password if biometrics are unavailable."
               checked={settings.passkeyReprompt}
               onChange={(v) => apply({ passkeyReprompt: v })}
             />
@@ -537,6 +640,12 @@ export function SettingsDialog({
               hint="Ask for an explicit Allow/Deny in this app before a password is filled into the browser. On by default, so even a compromised extension cannot take a password without you seeing it."
               checked={settings.confirmAutofill}
               onChange={(v) => apply({ confirmAutofill: v })}
+            />
+            <ToggleRow
+              label="Require Touch ID before autofill"
+              hint="Ask for a fingerprint check before releasing a password to the browser, even while Arca stays unlocked (e.g. so mirrored bookmarks remain visible)."
+              checked={!!settings.biometricAutofill}
+              onChange={(v) => apply({ biometricAutofill: v })}
             />
             <ToggleRow
               label="Offer to save new logins"

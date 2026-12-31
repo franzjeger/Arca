@@ -1,34 +1,71 @@
 import type { ReactNode } from "react";
-import { LockIcon, MoonIcon, SunIcon, SystemThemeIcon } from "./icons";
+import { LockIcon, MoonIcon, SearchIcon, SunIcon, SystemThemeIcon } from "./icons";
 import { cycleTheme, useTheme } from "../lib/theme";
 
+const IS_MACOS =
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "");
+
 /**
- * Custom title bar matching the concept art: centered "🔒 Passwords" over a
- * draggable region. The macOS traffic lights are drawn by the OS (titleBarStyle
- * "Overlay"); we leave space for them on the left.
- *
- * Window dragging uses Tauri's `data-tauri-drag-region` (it calls the native
- * `startDragging`). The CSS `-webkit-app-region: drag` approach does NOT work in
- * the macOS WKWebView. Decorative children are `pointer-events-none` so a
- * mousedown anywhere on the bar lands on the drag-region element; the right slot
- * keeps pointer events so any buttons there stay clickable.
+ * Custom title bar: centered "🔒 Arca" over a draggable region.
+ * On macOS, native traffic lights are drawn in the top-left overlay so we
+ * reserve space for them; on Linux/Windows we use that slot for a quick-search
+ * trigger when unlocked so the layout stays balanced without dead whitespace.
  */
-export function TitleBar({ right }: { right?: ReactNode }) {
+export function TitleBar({
+  right,
+  onOpenPalette,
+}: {
+  right?: ReactNode;
+  onOpenPalette?: () => void;
+}) {
   return (
     <div
       data-tauri-drag-region
-      className="flex h-11 shrink-0 items-center border-b border-hairline bg-canvas/80 px-3"
+      className="flex h-12 shrink-0 items-center border-b border-hairline bg-sidebar/95 px-3.5 backdrop-blur-md"
     >
-      {/* space for the OS traffic-light buttons */}
-      <div data-tauri-drag-region className="pointer-events-none w-16" />
       <div
         data-tauri-drag-region
-        className="pointer-events-none flex flex-1 items-center justify-center gap-2 text-[13px] font-semibold text-neutral-200"
+        className={`flex items-center ${IS_MACOS ? "pointer-events-none w-16" : "w-36"}`}
       >
-        <LockIcon className="h-4 w-4 text-neutral-400" />
+        {!IS_MACOS && onOpenPalette && (
+          <button
+            type="button"
+            onClick={onOpenPalette}
+            title="Quick search & actions (Ctrl+K)"
+            className="flex items-center gap-2 rounded-lg bg-fill/5 px-2.5 py-1 text-[12px] text-neutral-400 ring-1 ring-line/10 transition-colors hover:bg-fill/10 hover:text-neutral-100"
+          >
+            <SearchIcon className="h-3.5 w-3.5" />
+            <span>Search</span>
+            <kbd className="rounded bg-fill/8 px-1 py-0.5 text-[10px] text-neutral-500">
+              Ctrl+K
+            </kbd>
+          </button>
+        )}
+      </div>
+      <div
+        data-tauri-drag-region
+        className="pointer-events-none flex flex-1 items-center justify-center gap-2 text-[13px] font-semibold tracking-tight text-neutral-100"
+      >
+        <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-accent/15 text-accent ring-1 ring-accent/25">
+          <LockIcon className="h-3.5 w-3.5" />
+        </span>
         <span>Arca</span>
       </div>
-      <div className="flex w-16 items-center justify-end gap-1">
+      <div
+        className={`flex items-center justify-end gap-1.5 ${IS_MACOS ? "w-16" : "w-36"}`}
+      >
+        {IS_MACOS && onOpenPalette && (
+          <button
+            type="button"
+            onClick={onOpenPalette}
+            title="Quick search & actions (⌘K)"
+            aria-label="Quick search"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 transition-all hover:bg-fill/8 hover:text-neutral-100"
+          >
+            <SearchIcon className="h-4 w-4" />
+          </button>
+        )}
         {right}
         <ThemeToggle />
       </div>
@@ -52,7 +89,7 @@ function ThemeToggle() {
       onClick={cycleTheme}
       title={title}
       aria-label={title}
-      className="flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-fill/5 hover:text-neutral-200"
+      className="flex h-8 w-8 items-center justify-center rounded-lg text-neutral-400 transition-all hover:bg-fill/8 hover:text-neutral-100"
     >
       <Icon className="h-4 w-4" />
     </button>

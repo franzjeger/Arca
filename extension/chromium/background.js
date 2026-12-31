@@ -1029,7 +1029,23 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           await reconcileMirror(msg.allowed ? "enabled" : "disabled");
         }
         const got = await api.storage.local.get(MIRROR_ALLOWED_KEY);
-        sendResponse({ ok: true, allowed: got[MIRROR_ALLOWED_KEY] === true });
+        const allowed = got[MIRROR_ALLOWED_KEY] === true;
+        let status = "Off";
+        if (allowed) {
+          const probe = await sendNative({ type: "list_bookmarks" });
+          if (probe.ok && probe.response && probe.response.type === "bookmarks") {
+            const count = (probe.response.items || []).length;
+            status =
+              count === 0
+                ? "Active — no bookmarks in Arca yet"
+                : `Active — ${count} bookmark${count === 1 ? "" : "s"} mirrored`;
+          } else if (probe.ok && probe.response && probe.response.message === "locked") {
+            status = "Paused — unlock Arca to show bookmarks (note: Lock on blur hides them)";
+          } else {
+            status = "Waiting — cannot reach Arca desktop app";
+          }
+        }
+        sendResponse({ ok: true, allowed, status });
       })();
       return true;
 

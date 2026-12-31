@@ -64,6 +64,7 @@ export interface SyncStatus {
   pending: boolean;
   syncing: boolean;
   connected: boolean;
+  provider?: "google_drive" | "webdav" | null;
   account: string | null;
   lastSyncUnix: number | null;
   lastError: string | null;
@@ -122,6 +123,7 @@ export interface ItemSummary {
   folder: string;
   hasTotp: boolean;
   isDeleted: boolean;
+  favorite?: boolean;
   modifiedAt: number;
 }
 
@@ -157,6 +159,7 @@ export interface ItemDetail {
   hasTotp: boolean;
   passwordStrength: PasswordStrength | null;
   isDeleted: boolean;
+  favorite?: boolean;
   createdAt: number;
   modifiedAt: number;
   /** Wi-Fi only (empty/false for other kinds). */
@@ -279,6 +282,8 @@ export interface Settings {
   lockOnBlur: boolean;
   clipboardClearSecs: number;
   confirmAutofill: boolean;
+  /** Require Touch ID / fingerprint before filling a login, even while unlocked. */
+  biometricAutofill?: boolean;
   savePrompt: boolean;
   handlePasskeys: boolean;
   /** Ask for the master password on every passkey use (stricter than the
@@ -490,6 +495,8 @@ export const api = {
   denyPasswordChange: (masterPassword: string) =>
     invoke<Rekeyed>("deny_password_change", { masterPassword }),
   syncConnect: () => invoke<string>("sync_connect"),
+  syncConnectWebdav: (url: string, username: string, password: string) =>
+    invoke<string>("sync_connect_webdav", { url, username, password }),
   syncDisconnect: () => invoke<void>("sync_disconnect"),
   syncStatus: () => invoke<SyncStatus>("sync_status"),
   syncDevices: () => invoke<SyncDevice[]>("sync_devices"),
@@ -540,6 +547,8 @@ export const api = {
   sshImport: (picks: { file: string; passphrase?: string }[]) =>
     invoke<SshImportResult>("ssh_import", { picks }),
   deleteItem: (id: string) => invoke<void>("delete_item", { id }),
+  setItemFavorite: (id: string, favorite: boolean) =>
+    invoke<void>("set_item_favorite", { id, favorite }),
   // Empty on macOS unless Arca has Full Disk Access — reading another app's
   // Application Support directory is refused there. Linux and Windows have no
   // such wall.
@@ -677,6 +686,9 @@ export const api = {
   /** Verify with the backup's master password, snapshot current state, restore. */
   restoreVaultBackup: (path: string, masterPassword: string, currentPassword?: string) =>
     invoke<void>("restore_vault_backup", { path, masterPassword, currentPassword }),
+
+  /** Cancel an active in-app Linux fingerprint prompt. */
+  cancelBiometricPrompt: () => invoke<void>("cancel_biometric_prompt"),
 };
 
 // ---- events ---------------------------------------------------------------
@@ -830,4 +842,17 @@ export function onPasskeyChoiceRequest(cb: (req: PasskeyChoiceRequest) => void):
 }
 export function onPasskeyChoiceClosed(cb: (id: string) => void): Promise<UnlistenFn> {
   return listen<string>("passkey-choice-closed", e => cb(e.payload));
+}
+
+export interface BiometricPromptState {
+  active: boolean;
+  reason?: string;
+  hint?: string;
+}
+
+/** Fired on Linux while `fprintd` is waiting for a fingerprint scan. */
+export function onBiometricPrompt(
+  cb: (state: BiometricPromptState) => void,
+): Promise<UnlistenFn> {
+  return listen<BiometricPromptState>("biometric-prompt", (e) => cb(e.payload));
 }

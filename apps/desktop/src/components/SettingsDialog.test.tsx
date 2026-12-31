@@ -160,3 +160,30 @@ it("offers the SSH keys in ~/.ssh next to the password import", async () => {
   expect(await screen.findByRole("dialog", { name: "Import SSH keys" })).toBeInTheDocument();
   expect(api.sshImportScan).toHaveBeenCalledOnce();
 });
+
+it("connects a self-hosted WebDAV sync server from Settings", async () => {
+  api.syncConnectWebdav = vi.fn().mockResolvedValue("frank@cloud.example.com");
+  api.syncNow = vi.fn().mockResolvedValue(false);
+  vi.mocked(api.syncStatus)
+    .mockResolvedValueOnce({ connected: false, pending: false, syncing: false, account: null, lastSyncUnix: null, lastError: null })
+    .mockResolvedValue({ connected: true, provider: "webdav", pending: false, syncing: false, account: "frank@cloud.example.com", lastSyncUnix: 1700000000, lastError: null });
+  const onToast = vi.fn();
+  render(<SettingsDialog status={{ hasQuickUnlock: false } as VaultStatus}
+    onClose={vi.fn()} onStatusChanged={vi.fn()} onToast={onToast} />);
+
+  await userEvent.click(await screen.findByRole("button", { name: "WebDAV…" }));
+  await userEvent.type(screen.getByPlaceholderText(/remote\.php\/dav/), "https://cloud.example.com/dav/Arca");
+  await userEvent.type(screen.getByPlaceholderText("Username"), "frank");
+  await userEvent.type(screen.getByPlaceholderText("Password / app token"), "app-secret");
+  await userEvent.click(screen.getByRole("button", { name: "Connect WebDAV" }));
+
+  await waitFor(() =>
+    expect(api.syncConnectWebdav).toHaveBeenCalledWith(
+      "https://cloud.example.com/dav/Arca",
+      "frank",
+      "app-secret",
+    ),
+  );
+  expect(onToast).toHaveBeenCalledWith("Connected to WebDAV (frank@cloud.example.com)");
+  expect(await screen.findByText(/Synced via WebDAV \(frank@cloud\.example\.com\)/)).toBeInTheDocument();
+});

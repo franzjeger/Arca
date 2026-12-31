@@ -1291,6 +1291,22 @@ impl Vault {
         Ok(())
     }
 
+    /// Mark or unmark an item as a favorite.
+    pub fn set_favorite(&mut self, id: Uuid, favorite: bool, now_unix_millis: i64) -> Result<()> {
+        let item = self
+            .unlocked_items_mut()?
+            .iter_mut()
+            .find(|i| i.id == id)
+            .ok_or(Error::NotFound)?;
+        if item.favorite == favorite {
+            return Ok(());
+        }
+        item.favorite = favorite;
+        item.modified_at = now_unix_millis;
+        self.advance_revision(id)?;
+        Ok(())
+    }
+
     /// Restore a soft-deleted item back to active.
     pub fn restore_item(&mut self, id: Uuid, now_unix_millis: i64) -> Result<()> {
         let item = self
@@ -1773,6 +1789,7 @@ mod tests {
             revision_ancestors: Vec::new(),
             password_history: Vec::new(),
             sync_conflict: None,
+            favorite: false,
             data: crate::item::VaultItem::Login {
                 title: title.into(),
                 username: "u".into(),
@@ -2962,5 +2979,42 @@ mod tests {
         let third = body_of(&reopened.to_bytes().unwrap());
         assert_ne!(second.items[0].blob, third.items[0].blob);
         assert_ne!(second.items[1].blob, third.items[1].blob);
+    }
+
+    #[test]
+    fn set_favorite_persists_and_survives_edits() {
+        let mut vault = Vault::create("pw", cheap_params()).unwrap();
+        let item = login_item(7, "Pinned", 10);
+        let id = item.id;
+        vault.upsert_item(item).unwrap();
+        assert!(!vault.get_item(id).unwrap().favorite);
+
+        vault.set_favorite(id, true, 20).unwrap();
+        assert!(vault.get_item(id).unwrap().favorite);
+        assert!(vault.list_items(false).unwrap()[0].favorite);
+
+        // Sealing and reopening preserves the favorite flag.
+        let mut reopened = open(&vault.to_bytes().unwrap(), "pw");
+        assert!(reopened.get_item(id).unwrap().favorite);
+
+        // Editing the login preserves the favorite flag.
+        reopened
+            .save_login(
+                Some(id),
+                crate::LoginEdit {
+                    title: "Pinned v2".into(),
+                    username: "u".into(),
+                    url: "https://x.com".into(),
+                    password: crate::Change::Keep,
+                    totp_secret: crate::Change::Keep,
+                    notes: crate::Change::Keep,
+                },
+                30,
+            )
+            .unwrap();
+        assert!(reopened.get_item(id).unwrap().favorite);
+
+        reopened.set_favorite(id, false, 40).unwrap();
+        assert!(!reopened.get_item(id).unwrap().favorite);
     }
 }

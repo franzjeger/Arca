@@ -228,6 +228,7 @@ pub(super) fn fill(ctx: &mut Ctx, id: String, url: String, picked: bool) -> Resp
     // Resolve + validate under the lock, then extract just what we need
     // and release it before any (possibly slow) user consent prompt.
     let confirm;
+    let biometric_fill;
     let username;
     let password;
     let title;
@@ -270,13 +271,38 @@ pub(super) fn fill(ctx: &mut Ctx, id: String, url: String, picked: bool) -> Resp
             return error("origin_mismatch");
         }
         confirm = st.settings.confirm_autofill;
+        biometric_fill = st.settings.biometric_autofill;
         username = un.clone();
         password = pw.clone();
         title = t.clone();
     }
 
+    // Optional per-fill biometric gate: lets users keep the vault unlocked
+    // (e.g. for mirrored browser bookmarks) while still requiring Touch ID /
+    // fingerprint verification before each credential release.
+    let mut verified_now = verified;
+    if biometric_fill && !verified_now {
+        if let Some(app_handle) = app {
+            if crate::biometric::available() {
+                let site = host_of(&url);
+                let reason = format!("fill {title} into {site}");
+                if crate::biometric::authenticate(Some(app_handle), &reason).is_err() {
+                    return error("denied");
+                }
+                let locked = state
+                    .lock()
+                    .map(|st| !st.vault.as_ref().is_some_and(|v| v.is_unlocked()))
+                    .unwrap_or(true);
+                if locked {
+                    return error("locked");
+                }
+                verified_now = true;
+            }
+        }
+    }
+
     // Optional per-fill consent: the app is the final approver.
-    if confirm && !verified {
+    if confirm && !verified_now {
         let ctx = ConsentContext {
             site: host_of(&url),
             account: username.clone(),
@@ -656,10 +682,7 @@ pub(super) fn request_consent(app: &AppHandle, ctx: &ConsentContext) -> bool {
         }),
     );
     // Surface the prompt over the browser the user is filling into.
-    if let Some(win) = app.get_webview_window("main") {
-        let _ = win.show();
-        let _ = win.set_focus();
-    }
+    super::server::surface_window_for_prompt(app);
     let approved = rx.recv_timeout(CONSENT_TIMEOUT).unwrap_or(false);
     // Drop the sender if it's still registered (timeout path).
     if let Ok(mut map) = app.state::<PendingConsents>().0.lock() {

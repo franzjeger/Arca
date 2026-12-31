@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { SshIcon } from "./icons";
 import { SshImportPanel } from "./SshImportPanel";
+import { FieldLabel, INPUT_CLASS, ModalCard, ModalFooter, ModalHeader } from "./ui";
 
 /** A new SSH key: generated in the vault, or taken from ~/.ssh (see
  *  `SshImportPanel`). Keys are create-only: the private seed is never shown,
@@ -36,26 +37,26 @@ export function SshKeyDialog({
 
   return (
     <Dialog label="New SSH key" onClose={onClose}>
-      <div className="w-full max-w-md rounded-2xl border border-hairline bg-panel shadow-2xl">
-        <div className="flex items-center gap-2 border-b border-hairline px-5 py-3.5">
-          <SshIcon className="h-5 w-5 text-accent" />
-          <h2 className="text-[15px] font-semibold text-neutral-100">
-            New SSH key
-          </h2>
-          <div role="tablist" className="ml-auto flex rounded-lg bg-fill/5 p-0.5 text-[12px]">
-            {(["generate", "import"] as const).map((m) => (
-              <button
-                key={m}
-                role="tab"
-                aria-selected={mode === m}
-                onClick={() => setMode(m)}
-                className={`rounded-md px-2.5 py-1 ${mode === m ? "bg-fill/10 text-neutral-100" : "text-neutral-400 hover:text-neutral-200"}`}
-              >
-                {m === "generate" ? "Generate" : "Import from ~/.ssh"}
-              </button>
-            ))}
-          </div>
-        </div>
+      <ModalCard size="md">
+        <ModalHeader
+          icon={<SshIcon className="h-4 w-4" />}
+          title="New SSH key"
+          right={
+            <div role="tablist" className="flex rounded-xl bg-fill/6 p-0.5 text-[12px] ring-1 ring-line/10">
+              {(["generate", "import"] as const).map((m) => (
+                <button
+                  key={m}
+                  role="tab"
+                  aria-selected={mode === m}
+                  onClick={() => setMode(m)}
+                  className={`rounded-lg px-2.5 py-1 transition-colors ${mode === m ? "bg-fill/12 font-medium text-neutral-100" : "text-neutral-400 hover:text-neutral-200"}`}
+                >
+                  {m === "generate" ? "Generate" : "Import from ~/.ssh"}
+                </button>
+              ))}
+            </div>
+          }
+        />
 
         {mode === "import" ? (
           <SshImportPanel onImported={(ids) => onSaved(ids[0])} onClose={onClose} />
@@ -63,16 +64,14 @@ export function SshKeyDialog({
           <>
             <div className="space-y-3 px-5 py-4">
               <div>
-                <label className="mb-1 block text-[12px] font-medium text-neutral-500">
-                  Comment / label
-                </label>
+                <FieldLabel>Comment / label</FieldLabel>
                 <input
                   value={comment}
                   autoFocus
                   placeholder="frank@macbook"
                   onChange={(e) => setComment(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && void generate()}
-                  className="w-full rounded-lg bg-fill/5 px-3 py-2 text-[13px] text-neutral-100 outline-hidden ring-1 ring-line/10 placeholder-neutral-600 focus:ring-accent/60"
+                  className={INPUT_CLASS}
                   spellCheck={false}
                 />
               </div>
@@ -84,24 +83,16 @@ export function SshKeyDialog({
               {error && <p className="text-[12px] text-red-400">{error}</p>}
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-hairline px-5 py-3">
-              <button
-                onClick={onClose}
-                className="rounded-lg px-4 py-1.5 text-[13px] text-neutral-300 hover:bg-fill/5"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => void generate()}
-                disabled={saving}
-                className="rounded-lg bg-accent px-4 py-1.5 text-[13px] font-medium text-white hover:bg-accent/90 disabled:opacity-60"
-              >
-                {saving ? "Generating…" : "Generate key"}
-              </button>
-            </div>
+            <ModalFooter
+              onCancel={onClose}
+              submitLabel="Generate key"
+              busyLabel="Generating…"
+              busy={saving}
+              onSubmit={() => void generate()}
+            />
           </>
         )}
-      </div>
+      </ModalCard>
     </Dialog>
   );
 }
@@ -117,15 +108,13 @@ export function SshImportDialog({
 }) {
   return (
     <Dialog label="Import SSH keys" onClose={onClose}>
-      <div className="w-full max-w-md rounded-2xl border border-hairline bg-panel shadow-2xl">
-        <div className="flex items-center gap-2 border-b border-hairline px-5 py-3.5">
-          <SshIcon className="h-5 w-5 text-accent" />
-          <h2 className="text-[15px] font-semibold text-neutral-100">
-            Import SSH keys
-          </h2>
-        </div>
+      <ModalCard size="md">
+        <ModalHeader
+          icon={<SshIcon className="h-4 w-4" />}
+          title="Import SSH keys"
+        />
         <SshImportPanel onImported={onImported} onClose={onClose} />
-      </div>
+      </ModalCard>
     </Dialog>
   );
 }

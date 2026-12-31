@@ -456,6 +456,10 @@ pub struct SyncConflict {
     pub resolved: bool,
 }
 
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Item {
     pub id: Uuid,
@@ -478,6 +482,10 @@ pub struct Item {
     pub password_history: Vec<PasswordRevision>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sync_conflict: Option<SyncConflict>,
+    /// Starred / pinned item for quick access. Omitted on the wire when false
+    /// so older builds decode untouched entries identically.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub favorite: bool,
     pub data: VaultItem,
 }
 
@@ -493,6 +501,7 @@ impl Item {
             revision_ancestors: Vec::new(),
             password_history: Vec::new(),
             sync_conflict: None,
+            favorite: false,
             data,
         }
     }
@@ -550,6 +559,7 @@ impl Item {
             folder: self.data.folder().to_owned(),
             has_totp: self.data.has_totp(),
             is_deleted: self.is_deleted(),
+            favorite: self.favorite,
             modified_at: self.modified_at,
             is_sync_conflict: self.is_sync_conflict(),
             conflict_of: self.sync_conflict.as_ref().map(|link| link.original_id),
@@ -579,6 +589,8 @@ pub struct ItemSummary {
     pub folder: String,
     pub has_totp: bool,
     pub is_deleted: bool,
+    #[serde(default)]
+    pub favorite: bool,
     pub modified_at: i64,
 }
 
@@ -611,6 +623,7 @@ mod tests {
         let decoded: Item = ciborium::from_reader(&encoded[..]).unwrap();
         assert_eq!(decoded.revision, Uuid::nil());
         assert!(decoded.revision_ancestors.is_empty());
+        assert!(!decoded.favorite);
     }
 
     #[test]

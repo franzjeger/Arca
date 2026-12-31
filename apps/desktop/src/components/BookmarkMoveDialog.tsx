@@ -2,6 +2,7 @@ import { Dialog } from "./Dialog";
 import { useId, useState } from "react";
 import { api, errorMessage } from "../lib/api";
 import { FolderIcon } from "./icons";
+import { INPUT_CLASS, ModalCard, ModalFooter, ModalHeader } from "./ui";
 
 export function BookmarkMoveDialog({
   ids,
@@ -33,13 +34,11 @@ export function BookmarkMoveDialog({
 
   return (
     <Dialog label="Move bookmarks" onClose={onClose}>
-      <div className="w-full max-w-md rounded-2xl border border-hairline bg-panel shadow-2xl">
-        <div className="flex items-center gap-2 border-b border-hairline px-5 py-3.5">
-          <FolderIcon className="h-5 w-5 text-accent" />
-          <h2 className="text-[15px] font-semibold text-neutral-100">
-            Move {ids.length} bookmark{ids.length === 1 ? "" : "s"}
-          </h2>
-        </div>
+      <ModalCard size="md">
+        <ModalHeader
+          icon={<FolderIcon className="h-4 w-4" />}
+          title={`Move ${ids.length} bookmark${ids.length === 1 ? "" : "s"}`}
+        />
         <div className="px-5 py-4">
           <input
             autoFocus
@@ -48,7 +47,7 @@ export function BookmarkMoveDialog({
             placeholder="Folder path (blank = top level)"
             onChange={(event) => setFolder(event.target.value)}
             onKeyDown={(event) => event.key === "Enter" && void move()}
-            className="w-full rounded-lg bg-fill/5 px-3 py-2 text-[14px] text-neutral-100 outline-hidden ring-1 ring-line/10 placeholder-neutral-600 focus:ring-accent/60"
+            className={`${INPUT_CLASS} text-[14px]`}
             spellCheck={false}
           />
           <datalist id={folderListId}>
@@ -62,22 +61,14 @@ export function BookmarkMoveDialog({
           </p>
           {error && <p className="mt-2 text-[12px] text-red-400">{error}</p>}
         </div>
-        <div className="flex justify-end gap-2 border-t border-hairline px-5 py-3">
-          <button
-            onClick={onClose}
-            className="rounded-lg px-4 py-1.5 text-[13px] text-neutral-300 hover:bg-fill/5"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={() => void move()}
-            disabled={busy}
-            className="rounded-lg bg-accent px-4 py-1.5 text-[13px] font-medium text-white hover:bg-accent/90 disabled:opacity-60"
-          >
-            {busy ? "Moving…" : "Move"}
-          </button>
-        </div>
-      </div>
+        <ModalFooter
+          onCancel={onClose}
+          submitLabel="Move"
+          busyLabel="Moving…"
+          busy={busy}
+          onSubmit={() => void move()}
+        />
+      </ModalCard>
     </Dialog>
   );
 }

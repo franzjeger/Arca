@@ -195,6 +195,7 @@ fn a_vault_saved_by_this_build_keeps_what_it_could_not_read() {
         revision_ancestors: Vec::new(),
         password_history: Vec::new(),
         sync_conflict: None,
+        favorite: false,
         data: unknown,
     })
     .unwrap();

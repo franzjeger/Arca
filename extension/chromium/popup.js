@@ -245,17 +245,22 @@ document.getElementById("bmDown").addEventListener("click", () => {
 // cannot clean. Asking is not a cop-out here; it is the only honest option.
 
 const mirrorEl = document.getElementById("mirrorAllowed");
+const mirrorStatus = document.getElementById("mirrorStatus");
 const confirmBox = document.getElementById("mirrorConfirm");
+
+const renderMirror = (r) => {
+  if (!r || !r.ok) return;
+  mirrorEl.checked = !!r.allowed;
+  if (mirrorStatus) mirrorStatus.textContent = r.status || "";
+};
 
 const setMirror = async (allowed) => {
   const r = await api.runtime.sendMessage({ cmd: "mirrorSetting", allowed });
-  if (r && r.ok) mirrorEl.checked = !!r.allowed;
+  renderMirror(r);
   confirmBox.hidden = true;
 };
 
-api.runtime.sendMessage({ cmd: "mirrorSetting" }).then((r) => {
-  if (r && r.ok) mirrorEl.checked = !!r.allowed;
-});
+api.runtime.sendMessage({ cmd: "mirrorSetting" }).then(renderMirror);
 
 // INLINE confirmation, not `confirm()`.
 //
